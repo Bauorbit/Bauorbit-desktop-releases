@@ -327,6 +327,20 @@ ipcMain.handle('bauview:unwatchPlanFolder', async () => {
   return true;
 });
 
+// --- Quellabgleich ---
+// Liefert Ablagedatum + Grösse der Quelldateien hochgeladener Pläne (nur PDF, nur absolute Pfade).
+// Nicht erreichbare Pfade -> null.
+ipcMain.handle('bauview:statFiles', async (event, paths) => {
+  if (!Array.isArray(paths)) return [];
+  return Promise.all(paths.slice(0, 5000).map(async (p) => {
+    try {
+      if (typeof p !== 'string' || !path.isAbsolute(p) || !/\.pdf$/i.test(p)) return null;
+      const st = await fs.promises.stat(p);
+      return st.isFile() ? { mtimeMs: st.mtimeMs, size: st.size } : null;
+    } catch (e) { return null; }
+  }));
+});
+
 // --- Offline-Dokumentenspeicher (neu) ---
 // Rein lokaler Cache für Fotos, Unterschriften, Planausschnitte und weitere aus Supabase Storage
 // geladene Dateien - UNABHÄNGIG vom oben gewählten Plan-Ordner (der ist für den SharePoint/

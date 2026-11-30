@@ -4,7 +4,7 @@
 // unkontrollierter Zugriff auf Node.js/Dateisystem aus dem Web-Inhalt heraus (Sicherheitsprinzip
 // von Electron: "Context Isolation").
 
-const { contextBridge, ipcRenderer } = require('electron');
+const { contextBridge, ipcRenderer, webUtils } = require('electron');
 
 contextBridge.exposeInMainWorld('electronAPI', {
   isElectron: true,
@@ -25,6 +25,9 @@ contextBridge.exposeInMainWorld('electronAPI', {
     ipcRenderer.on('bauview:planFileDetected', handler);
     return () => ipcRenderer.removeListener('bauview:planFileDetected', handler);
   },
+  // Quellabgleich: Pfad einer gewählten Datei + Ablagedatum der Quelldateien prüfen
+  getPathForFile: (file) => { try { return webUtils.getPathForFile(file) || null; } catch (e) { return null; } },
+  statFiles: (paths) => ipcRenderer.invoke('bauview:statFiles', paths),
   // Offline-Dokumentenspeicher (neu): rein lokaler Cache, unabhängig vom Plan-Ordner
   cacheWriteFile: (relPath, dataUrlOrBase64) => ipcRenderer.invoke('bauview:cacheWriteFile', relPath, dataUrlOrBase64),
   cacheReadFile: (relPath) => ipcRenderer.invoke('bauview:cacheReadFile', relPath),
