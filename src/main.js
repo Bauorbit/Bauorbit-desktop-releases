@@ -9,7 +9,7 @@
 // Kennung für Taskleiste/Benachrichtigungen kommt aus der Verknüpfung, mit der BauView
 // gestartet wurde – so funktionieren alte (alte ID) und neue Verknüpfungen gleichermassen.
 
-const { app, BrowserWindow, Menu, shell, ipcMain, dialog, Notification, safeStorage } = require('electron');
+const { app, BrowserWindow, Menu, shell, ipcMain, dialog, Notification, safeStorage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { autoUpdater } = require('electron-updater');
@@ -107,11 +107,15 @@ app.whenReady().then(() => {
   buildMenu();
   createWindow();
 
-  // Automatische Update-Prüfung: kurz nach dem Start, danach alle 4 Stunden im Hintergrund,
-  // solange die App läuft. Ergebnis wird an die Web-Oberfläche gemeldet (siehe unten), die den
-  // Fortschritt anzeigt statt nur einer stillen System-Benachrichtigung.
+  // Automatische Update-Prüfung: kurz nach dem Start, danach alle 30 Minuten im laufenden Betrieb,
+  // zusätzlich nach Standby/Entsperren und wenn das Fenster wieder in den Vordergrund kommt
+  // (höchstens alle 10 Min.). Ergebnis geht an die Web-Oberfläche (Hinweis unten rechts).
   setTimeout(() => { _checkForUpdates(); }, 5000);
-  setInterval(() => { _checkForUpdates(); }, 4 * 60 * 60 * 1000);
+  setInterval(() => { _checkForUpdates(); }, 30 * 60 * 1000);
+  const _checkSoon = () => { if (Date.now() - _lastUpdateCheckAt > 10 * 60 * 1000) _checkForUpdates(); };
+  powerMonitor.on('resume', () => setTimeout(_checkSoon, 15000));
+  powerMonitor.on('unlock-screen', () => setTimeout(_checkSoon, 5000));
+  app.on('browser-window-focus', _checkSoon);
 
   app.on('activate', () => {
     if (BrowserWindow.getAllWindows().length === 0) createWindow();
@@ -422,10 +426,16 @@ function _sendUpdateStatus(payload) {
 }
 ipcMain.handle('bauview:getUpdateStatus', () => _lastUpdateStatus);
 
+let _lastUpdateCheckAt = 0;
 function _checkForUpdates() {
-  if (_updateCheckInFlight) return;
+  // Sperre gegen Doppelprüfung – aber nie dauerhaft: eine hängende oder ereignislose Prüfung
+  // (z.B. Netz weg im Standby) blockierte sonst alle weiteren Prüfungen bis zum Neustart.
+  if (_updateCheckInFlight && Date.now() - _lastUpdateCheckAt < 3 * 60 * 1000) return;
+  // Bereits geladenes Update: nicht erneut prüfen, Hinweis bleibt stehen.
+  if (_lastUpdateStatus && _lastUpdateStatus.state === 'downloaded') return;
   _updateCheckInFlight = true;
-  autoUpdater.checkForUpdates().catch(err => {
+  _lastUpdateCheckAt = Date.now();
+  autoUpdater.checkForUpdates().then(r => { if (!r) _updateCheckInFlight = false; }).catch(err => {
     _updateCheckInFlight = false;
     // Kein Internet, Update-Speicher nicht erreichbar o.ä. - kein Absturz, einfach normal
     // weiterarbeiten. Wird trotzdem an die Oberfläche gemeldet, damit "Nach Updates suchen"
