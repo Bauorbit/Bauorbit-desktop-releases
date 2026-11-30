@@ -470,8 +470,9 @@ ipcMain.handle('bauview:checkForUpdates', async () => {
 });
 
 // "Jetzt installieren & neu starten" - nur sinnvoll aufrufbar, nachdem 'update-downloaded'
-// gemeldet wurde. Beendet die App und startet den Installer (NSIS, kein Nutzereingriff nötig).
+// gemeldet wurde. Beendet die App, installiert still im bisherigen Ordner (kein Installations-
+// Assistent) und startet BauView danach neu. Download ist differenziell (blockmap).
 ipcMain.handle('bauview:installUpdate', async () => {
-  setImmediate(() => autoUpdater.quitAndInstall());
+  setImmediate(() => autoUpdater.quitAndInstall(true, true));
   return true;
 });
