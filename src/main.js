@@ -9,10 +9,9 @@
 // Kennung für Taskleiste/Benachrichtigungen kommt aus der Verknüpfung, mit der Bauorbit
 // gestartet wurde – so funktionieren alte (alte ID) und neue Verknüpfungen gleichermassen.
 //
-// Name: Die App heisst seit 01.12.2026 "Bauorbit" (productName, .exe, Verknüpfung). Der
-// Benutzerdatenordner bleibt aber %APPDATA%\BauView (Anmeldung, Offline-Cache, lokale
-// Datenbank) – siehe app.setPath('userData') unten. NIE entfernen, sonst sind nach dem
-// Update Anmeldung und lokale Daten weg und der Einzelstart-Schutz greift nicht mehr.
+// Name: Die App heisst seit 01.12.2026 "Bauorbit". Benutzerdatenordner ist %APPDATA%\Bauorbit
+// (Anmeldung, Offline-Cache, lokale Datenbank). Beim ersten Start nach dem Update wird der alte
+// Ordner einmalig umbenannt – siehe _datenordnerUmziehen() unten. NIE entfernen.
 
 const { app, BrowserWindow, Menu, shell, ipcMain, dialog, Notification, safeStorage, powerMonitor } = require('electron');
 const path = require('path');
@@ -20,7 +19,27 @@ const fs = require('fs');
 const { autoUpdater } = require('electron-updater');
 
 // Muss vor allem anderen stehen (auch vor requestSingleInstanceLock, der am Datenordner hängt).
-try { app.setPath('userData', path.join(app.getPath('appData'), 'BauView')); } catch (e) {}
+// Alter Ordner %APPDATA%\BauView wird einmalig zu %APPDATA%\Bauorbit umbenannt. Klappt das nicht
+// (z.B. weil eine alte Version noch läuft), wird für diesen Start der alte Ordner weiter benutzt
+// und beim nächsten Start erneut versucht – so geht nie etwas verloren.
+(function _datenordnerUmziehen() {
+  try {
+    const appData = app.getPath('appData');
+    const neu = path.join(appData, 'Bauorbit');
+    const alt = path.join(appData, 'BauView');
+    const neuHatDaten = fs.existsSync(path.join(neu, 'Local State')) || fs.existsSync(path.join(neu, 'IndexedDB'));
+    if (fs.existsSync(alt) && !neuHatDaten) {
+      try {
+        if (fs.existsSync(neu)) fs.rmSync(neu, { recursive: true, force: true });  // leerer Ordner aus einem Fehlstart
+        fs.renameSync(alt, neu);
+      } catch (e) {
+        app.setPath('userData', alt);
+        return;
+      }
+    }
+    app.setPath('userData', neu);
+  } catch (e) {}
+})();
 
 let mainWindow = null;
 
@@ -164,15 +183,15 @@ app.on('window-all-closed', () => {
 
 // Einfache IPC-Handler für Phase 1 - liefert Versionsinformationen an die Web-Oberfläche,
 // damit sie z.B. in den Einstellungen "Desktop-App vX.X" anzeigen kann.
-ipcMain.handle('bauview:getAppVersion', () => app.getVersion());
-ipcMain.handle('bauview:isElectron', () => true);
+ipcMain.handle('bauorbit:getAppVersion', () => app.getVersion());
+ipcMain.handle('bauorbit:isElectron', () => true);
 
 // --- Zugangsdaten merken (Anmeldung) ---
 // Electron hat keinen eingebauten Passwort-Manager. E-Mail + Passwort werden darum mit
 // safeStorage (Windows: DPAPI, an das Windows-Konto gebunden) verschlüsselt im Benutzerordner
 // abgelegt. Klartext wird nie geschrieben; ohne Verschlüsselung wird nichts gespeichert.
 const _credFile = () => path.join(app.getPath('userData'), 'zugang.bin');
-ipcMain.handle('bauview:credSave', (event, email, pass) => {
+ipcMain.handle('bauorbit:credSave', (event, email, pass) => {
   try {
     if (!safeStorage.isEncryptionAvailable()) return false;
     const buf = safeStorage.encryptString(JSON.stringify({ email: String(email || ''), pass: String(pass || '') }));
@@ -180,14 +199,14 @@ ipcMain.handle('bauview:credSave', (event, email, pass) => {
     return true;
   } catch (e) { console.warn('credSave:', e.message); return false; }
 });
-ipcMain.handle('bauview:credLoad', () => {
+ipcMain.handle('bauorbit:credLoad', () => {
   try {
     if (!safeStorage.isEncryptionAvailable() || !fs.existsSync(_credFile())) return null;
     const o = JSON.parse(safeStorage.decryptString(fs.readFileSync(_credFile())));
     return (o && o.email) ? { email: o.email, pass: o.pass || '' } : null;
   } catch (e) { console.warn('credLoad:', e.message); return null; }
 });
-ipcMain.handle('bauview:credClear', () => {
+ipcMain.handle('bauorbit:credClear', () => {
   try { if (fs.existsSync(_credFile())) fs.unlinkSync(_credFile()); return true; } catch (e) { return false; }
 });
 
@@ -236,7 +255,7 @@ async function _isPdfFile(absPath) {
 }
 
 // Öffnet den nativen "Ordner wählen"-Dialog. Gibt den gewählten Pfad zurück, oder null bei Abbruch.
-ipcMain.handle('bauview:chooseFolder', async () => {
+ipcMain.handle('bauorbit:chooseFolder', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
     properties: ['openDirectory', 'createDirectory'],
     title: 'Plan-Ordner wählen',
@@ -250,7 +269,7 @@ ipcMain.handle('bauview:chooseFolder', async () => {
 // Renderer (aus den lokalen App-Einstellungen), "relPath" ist ein rein logischer Unterpfad
 // (z.B. "Projektname/Planname_v2.pdf") und wird hier sanitisiert, bevor er mit dem Root verbunden
 // wird - so kann relPath den gewählten Ordner nie verlassen.
-ipcMain.handle('bauview:writeLocalFile', async (event, rootFolder, relPath, base64Data) => {
+ipcMain.handle('bauorbit:writeLocalFile', async (event, rootFolder, relPath, base64Data) => {
   if (!rootFolder || !relPath) throw new Error('Ordner oder Pfad fehlt');
   if (!_isAllowedRoot(rootFolder)) throw new Error('Plan-Ordner nicht freigegeben - bitte in den Einstellungen neu wählen');
   const safeRel = _sanitizeRelPath(relPath);
@@ -269,7 +288,7 @@ ipcMain.handle('bauview:writeLocalFile', async (event, rootFolder, relPath, base
 // auf die Cloud-Kopie zurück.
 // Sicherheit: nur echte PDF-Dateien (Endung + Dateikopf) - sonst könnte die Oberfläche beliebige
 // Dateien des Rechners lesen.
-ipcMain.handle('bauview:readLocalFile', async (event, absPath) => {
+ipcMain.handle('bauorbit:readLocalFile', async (event, absPath) => {
   try {
     if (typeof absPath !== 'string' || !path.isAbsolute(absPath) || !/\.pdf$/i.test(absPath)) return null;
     if (!(await _isPdfFile(absPath))) return null;
@@ -376,7 +395,7 @@ function _startPlanFolderWatch(rootFolder) {
       _awaitStableFile(absPath, (st) => {
         if (_isRecentSelfWrite(absPath)) return; // koennte inzwischen selbst geschrieben worden sein
         if (mainWindow && !mainWindow.isDestroyed()) {
-          mainWindow.webContents.send('bauview:planFileDetected', {
+          mainWindow.webContents.send('bauorbit:planFileDetected', {
             fullPath: absPath,
             relPath: path.relative(rootFolder, absPath),
             size: st.size,
@@ -396,12 +415,12 @@ function _startPlanFolderWatch(rootFolder) {
 // Von der Web-Oberflaeche aufgerufen, sobald der Plan-Ordner (Etappe 2, Einstellungen ->
 // Desktop-App) bekannt/geaendert ist - typischerweise direkt nach Login sowie beim Waehlen/
 // Entfernen des Ordners. Erneuter Aufruf mit demselben Ordner ist ein no-op (kein Neustart noetig).
-ipcMain.handle('bauview:watchPlanFolder', async (event, rootFolder) => {
+ipcMain.handle('bauorbit:watchPlanFolder', async (event, rootFolder) => {
   if (rootFolder && !_isAllowedRoot(rootFolder)) { console.warn('[Server-Ordner-Beobachtung] Ordner nicht freigegeben:', rootFolder); return false; }
   _startPlanFolderWatch(rootFolder);
   return true;
 });
-ipcMain.handle('bauview:unwatchPlanFolder', async () => {
+ipcMain.handle('bauorbit:unwatchPlanFolder', async () => {
   _stopPlanFolderWatch();
   return true;
 });
@@ -409,7 +428,7 @@ ipcMain.handle('bauview:unwatchPlanFolder', async () => {
 // --- Quellabgleich ---
 // Liefert Ablagedatum + Grösse der Quelldateien hochgeladener Pläne (nur PDF, nur absolute Pfade).
 // Nicht erreichbare Pfade -> null.
-ipcMain.handle('bauview:statFiles', async (event, paths) => {
+ipcMain.handle('bauorbit:statFiles', async (event, paths) => {
   if (!Array.isArray(paths)) return [];
   return Promise.all(paths.slice(0, 5000).map(async (p) => {
     try {
@@ -431,7 +450,7 @@ function _ensureCacheRoot() {
   try { fs.mkdirSync(CACHE_ROOT, { recursive: true }); } catch (e) { /* existiert bereits */ }
 }
 
-ipcMain.handle('bauview:cacheWriteFile', async (event, relPath, dataUrlOrBase64) => {
+ipcMain.handle('bauorbit:cacheWriteFile', async (event, relPath, dataUrlOrBase64) => {
   if (!relPath) throw new Error('Pfad fehlt');
   const safeRel = _sanitizeRelPath(relPath);
   if (!safeRel) throw new Error('Ungültiger Pfad');
@@ -443,7 +462,7 @@ ipcMain.handle('bauview:cacheWriteFile', async (event, relPath, dataUrlOrBase64)
   return true;
 });
 
-ipcMain.handle('bauview:cacheReadFile', async (event, relPath) => {
+ipcMain.handle('bauorbit:cacheReadFile', async (event, relPath) => {
   try {
     const safeRel = _sanitizeRelPath(relPath);
     const buffer = await fs.promises.readFile(path.join(CACHE_ROOT, safeRel));
@@ -453,7 +472,7 @@ ipcMain.handle('bauview:cacheReadFile', async (event, relPath) => {
   }
 });
 
-ipcMain.handle('bauview:cacheDeleteFile', async (event, relPath) => {
+ipcMain.handle('bauorbit:cacheDeleteFile', async (event, relPath) => {
   try {
     const safeRel = _sanitizeRelPath(relPath);
     await fs.promises.unlink(path.join(CACHE_ROOT, safeRel));
@@ -464,7 +483,7 @@ ipcMain.handle('bauview:cacheDeleteFile', async (event, relPath) => {
 // Kurze System-Benachrichtigung nach einer automatischen Hintergrund-Synchronisierung (z.B. beim
 // Wiederherstellen der Internetverbindung). Schlägt lautlos fehl, falls der Nutzer System-
 // Benachrichtigungen deaktiviert hat - kein Fehler in der App.
-ipcMain.handle('bauview:notify', async (event, title, body) => {
+ipcMain.handle('bauorbit:notify', async (event, title, body) => {
   try {
     if (Notification.isSupported()) new Notification({ title, body }).show();
   } catch (e) { /* keine Benachrichtigungen verfügbar - kein Problem */ }
@@ -485,7 +504,7 @@ let _updateCheckInFlight = false;
 // Letzter Update-Stand: die Oberfläche fragt ihn beim Start ab (sie hört erst nach Anmeldung/Sync zu
 // und verpasste sonst die Meldungen der ersten Prüfung - Ursache für fehlende Update-Hinweise bis 1.7.1).
 let _lastUpdateStatus = null;
-// Kleines Protokoll im Benutzerordner (%APPDATA%\BauView\update-log.txt) zur Fehlersuche.
+// Kleines Protokoll im Benutzerordner (%APPDATA%\Bauorbit\update-log.txt) zur Fehlersuche.
 function _updLog(line) {
   try { fs.appendFileSync(path.join(app.getPath('userData'), 'update-log.txt'), new Date().toISOString() + ' ' + line + '\n'); } catch (e) {}
 }
@@ -496,10 +515,10 @@ function _sendUpdateStatus(payload) {
     try { if (Notification.isSupported()) new Notification({ title: 'Bauorbit-Update bereit', body: `Version ${payload.version || ''} ist geladen. Zum Installieren in Bauorbit "Jetzt installieren & neu starten" klicken.` }).show(); } catch (e) {}
   }
   if (mainWindow && !mainWindow.isDestroyed()) {
-    mainWindow.webContents.send('bauview:updateStatus', payload);
+    mainWindow.webContents.send('bauorbit:updateStatus', payload);
   }
 }
-ipcMain.handle('bauview:getUpdateStatus', () => _lastUpdateStatus);
+ipcMain.handle('bauorbit:getUpdateStatus', () => _lastUpdateStatus);
 
 let _lastUpdateCheckAt = 0;
 function _checkForUpdates() {
@@ -549,7 +568,7 @@ autoUpdater.on('error', (err) => {
 });
 
 // Manuelle Prüfung (Button "Nach Updates suchen" in den Einstellungen).
-ipcMain.handle('bauview:checkForUpdates', async () => {
+ipcMain.handle('bauorbit:checkForUpdates', async () => {
   _checkForUpdates();
   return true;
 });
@@ -557,7 +576,7 @@ ipcMain.handle('bauview:checkForUpdates', async () => {
 // "Jetzt installieren & neu starten" - nur sinnvoll aufrufbar, nachdem 'update-downloaded'
 // gemeldet wurde. Beendet die App, installiert still im bisherigen Ordner (kein Installations-
 // Assistent) und startet Bauorbit danach neu. Download ist differenziell (blockmap).
-ipcMain.handle('bauview:installUpdate', async () => {
+ipcMain.handle('bauorbit:installUpdate', async () => {
   setImmediate(() => autoUpdater.quitAndInstall(true, true));
   return true;
 });

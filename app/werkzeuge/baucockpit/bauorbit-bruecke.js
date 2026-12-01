@@ -41,7 +41,7 @@
     const d = daten();
     if (!d) { window.App && App.toast && App.toast('Zuerst ein Projekt öffnen'); return; }
     if (window.App && App.saveNow) { try { App.saveNow(); } catch (e) { /* egal */ } }
-    window.parent.postMessage({ typ: 'bauview-werkzeug-export', werkzeug: 'baucockpit', daten: d }, '*');
+    window.parent.postMessage({ typ: 'bauorbit-werkzeug-export', werkzeug: 'baucockpit', daten: d }, '*');
   }
 
   window.addEventListener('DOMContentLoaded', () => {

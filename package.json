@@ -1,6 +1,6 @@
 {
-  "name": "bauview-desktop",
-  "version": "1.23.1",
+  "name": "bauorbit-desktop",
+  "version": "1.23.2",
   "description": "Bauorbit – Bau-Management-Werkzeug (Desktop-Version)",
   "main": "src/main.js",
   "author": "Serdar Yavuz",
@@ -18,7 +18,7 @@
     "electron-updater": "^6.8.9"
   },
   "build": {
-    "appId": "ch.bauview.desktop",
+    "appId": "ch.bauorbit.desktop",
     "productName": "Bauorbit",
     "copyright": "Copyright © 2026 Serdar Yavuz",
     "directories": {
