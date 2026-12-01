@@ -50,7 +50,7 @@ function createWindow() {
       preload: path.join(__dirname, 'preload.js'),
       contextIsolation: true,
       nodeIntegration: false,
-      sandbox: false, // Preload braucht Zugriff auf Node-APIs (contextBridge) - läuft trotzdem isoliert vom Web-Inhalt
+      sandbox: true, // Preload nutzt nur contextBridge/ipcRenderer/webUtils - geht auch in der Sandbox
     },
     autoHideMenuBar: true, // Menüleiste standardmässig ausgeblendet (Alt zeigt sie kurz) - schlankere Optik
   });
@@ -59,8 +59,10 @@ function createWindow() {
 
   // Diagnose: Fehler aus der geladenen Web-Oberfläche selbst (app.js) im Terminal sichtbar machen -
   // hilft beim Testen, ob die eingebettete App fehlerfrei lädt, nicht nur die Electron-Hülle selbst.
-  mainWindow.webContents.on('console-message', (event, level, message, line, sourceId) => {
-    if (level >= 2) console.log(`[Renderer ${level===2?'WARN':'ERROR'}] ${message} (${sourceId}:${line})`);
+  // Angaben stehen im Event-Objekt (Electron ab 35; level als Text 'warning'/'error').
+  mainWindow.webContents.on('console-message', (event) => {
+    const art = event.level === 'error' ? 'ERROR' : event.level === 'warning' ? 'WARN' : null;
+    if (art) console.log(`[Renderer ${art}] ${event.message} (${event.sourceId}:${event.lineNumber})`);
   });
   mainWindow.webContents.on('did-fail-load', (event, code, desc) => {
     console.error('[Renderer] Laden fehlgeschlagen:', code, desc);
@@ -68,12 +70,38 @@ function createWindow() {
 
   // Links, die sich normalerweise in einem neuen Browser-Tab öffnen würden (z.B. "In SharePoint
   // öffnen"), im STANDARD-Browser des Systems öffnen statt in einem neuen App-Fenster.
+  // Sicherheit: nur http(s) und mailto nach aussen geben - andere Protokolle (file:, ms-…, search-ms: usw.)
+  // könnten sonst Programme oder Systemdialoge starten.
   mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    shell.openExternal(url);
+    _openExternalSafe(url);
     return { action: 'deny' };
+  });
+  // Das Hauptfenster darf die App nie verlassen (fremde Seite hätte sonst Zugriff auf electronAPI).
+  mainWindow.webContents.on('will-navigate', (event, url) => {
+    if (_isAppUrl(url)) return;
+    event.preventDefault();
+    _openExternalSafe(url);
   });
 
   mainWindow.on('closed', () => { mainWindow = null; });
+}
+
+const _APP_DIR = path.join(__dirname, '..', 'app');
+function _isAppUrl(url) {
+  try {
+    const u = new URL(url);
+    if (u.protocol !== 'file:') return false;
+    const p = path.resolve(decodeURIComponent(u.pathname.replace(/^\/([A-Za-z]:)/, '$1')));
+    const rel = path.relative(path.resolve(_APP_DIR), p);
+    return rel === '' || (!rel.startsWith('..') && !path.isAbsolute(rel));
+  } catch (e) { return false; }
+}
+function _openExternalSafe(url) {
+  try {
+    const u = new URL(url);
+    if (['http:', 'https:', 'mailto:'].includes(u.protocol)) shell.openExternal(u.href);
+    else console.warn('[Sicherheit] Link nicht geöffnet (Protokoll ' + u.protocol + ')');
+  } catch (e) { /* ungültige Adresse */ }
 }
 
 // Schlanke Menüleiste (die Standard-Electron-Menüs enthalten viele für diese App irrelevante
@@ -168,6 +196,37 @@ function _sanitizeRelPath(relPath) {
     .join(path.sep);
 }
 
+// Sicherheit: Schreiben nur in Ordner, die der Nutzer selbst im Dialog gewählt hat. Die Liste liegt
+// im Benutzerordner (nicht in der Web-Oberfläche). Umstieg: fehlt die Liste noch, gilt der erste
+// Ordner, den die Oberfläche beim Start meldet (bisher gewählter Plan-Ordner), als gewählt.
+const _rootsFile = () => path.join(app.getPath('userData'), 'plan-ordner.json');
+function _loadRoots() {
+  try { const a = JSON.parse(fs.readFileSync(_rootsFile(), 'utf8')); return Array.isArray(a) ? a : null; } catch (e) { return null; }
+}
+function _addRoot(root) {
+  const list = _loadRoots() || [];
+  const norm = path.resolve(root).toLowerCase();
+  if (!list.some(r => path.resolve(r).toLowerCase() === norm)) list.push(path.resolve(root));
+  try { fs.writeFileSync(_rootsFile(), JSON.stringify(list.slice(-20))); } catch (e) { console.warn('plan-ordner.json:', e.message); }
+}
+function _isAllowedRoot(root) {
+  if (typeof root !== 'string' || !path.isAbsolute(root)) return false;
+  const list = _loadRoots();
+  if (list === null) { _addRoot(root); return true; } // einmaliger Umstieg (siehe oben)
+  const norm = path.resolve(root).toLowerCase();
+  return list.some(r => path.resolve(r).toLowerCase() === norm);
+}
+// Liest höchstens die ersten Bytes, um echte PDFs zu erkennen
+async function _isPdfFile(absPath) {
+  let fh;
+  try {
+    fh = await fs.promises.open(absPath, 'r');
+    const buf = Buffer.alloc(5);
+    await fh.read(buf, 0, 5, 0);
+    return buf.toString('latin1') === '%PDF-';
+  } catch (e) { return false; } finally { if (fh) await fh.close().catch(() => {}); }
+}
+
 // Öffnet den nativen "Ordner wählen"-Dialog. Gibt den gewählten Pfad zurück, oder null bei Abbruch.
 ipcMain.handle('bauview:chooseFolder', async () => {
   const res = await dialog.showOpenDialog(mainWindow, {
@@ -175,6 +234,7 @@ ipcMain.handle('bauview:chooseFolder', async () => {
     title: 'Plan-Ordner wählen',
   });
   if (res.canceled || !res.filePaths.length) return null;
+  _addRoot(res.filePaths[0]);
   return res.filePaths[0];
 });
 
@@ -184,8 +244,10 @@ ipcMain.handle('bauview:chooseFolder', async () => {
 // wird - so kann relPath den gewählten Ordner nie verlassen.
 ipcMain.handle('bauview:writeLocalFile', async (event, rootFolder, relPath, base64Data) => {
   if (!rootFolder || !relPath) throw new Error('Ordner oder Pfad fehlt');
+  if (!_isAllowedRoot(rootFolder)) throw new Error('Plan-Ordner nicht freigegeben - bitte in den Einstellungen neu wählen');
   const safeRel = _sanitizeRelPath(relPath);
   if (!safeRel) throw new Error('Ungültiger Dateiname');
+  if (!/\.pdf$/i.test(safeRel)) throw new Error('Nur PDF-Dateien erlaubt');
   const fullPath = path.join(rootFolder, safeRel);
   await fs.promises.mkdir(path.dirname(fullPath), { recursive: true });
   const buffer = Buffer.from(base64Data.includes(',') ? base64Data.split(',')[1] : base64Data, 'base64');
@@ -197,8 +259,12 @@ ipcMain.handle('bauview:writeLocalFile', async (event, rootFolder, relPath, base
 // Liest eine zuvor lokal abgelegte Plan-PDF zurück (für die Anzeige im Plan-Editor). Gibt bei
 // fehlender/verschobener Datei null zurück (kein Fehler) - die Web-Oberfläche fällt dann selbst
 // auf die Cloud-Kopie zurück.
+// Sicherheit: nur echte PDF-Dateien (Endung + Dateikopf) - sonst könnte die Oberfläche beliebige
+// Dateien des Rechners lesen.
 ipcMain.handle('bauview:readLocalFile', async (event, absPath) => {
   try {
+    if (typeof absPath !== 'string' || !path.isAbsolute(absPath) || !/\.pdf$/i.test(absPath)) return null;
+    if (!(await _isPdfFile(absPath))) return null;
     const buffer = await fs.promises.readFile(absPath);
     return buffer.toString('base64');
   } catch (e) {
@@ -323,6 +389,7 @@ function _startPlanFolderWatch(rootFolder) {
 // Desktop-App) bekannt/geaendert ist - typischerweise direkt nach Login sowie beim Waehlen/
 // Entfernen des Ordners. Erneuter Aufruf mit demselben Ordner ist ein no-op (kein Neustart noetig).
 ipcMain.handle('bauview:watchPlanFolder', async (event, rootFolder) => {
+  if (rootFolder && !_isAllowedRoot(rootFolder)) { console.warn('[Server-Ordner-Beobachtung] Ordner nicht freigegeben:', rootFolder); return false; }
   _startPlanFolderWatch(rootFolder);
   return true;
 });
