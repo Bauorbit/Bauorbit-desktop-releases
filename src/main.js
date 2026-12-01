@@ -9,15 +9,18 @@
 // Kennung für Taskleiste/Benachrichtigungen kommt aus der Verknüpfung, mit der Bauorbit
 // gestartet wurde – so funktionieren alte (alte ID) und neue Verknüpfungen gleichermassen.
 //
-// Name: Die App heisst sichtbar "Bauorbit" (Fenster, Menü, Meldungen). "productName" in
-// package.json bleibt bewusst "BauView": daraus leiten sich .exe, Programmordner und der
-// Benutzerdatenordner (%APPDATA%\BauView: Anmeldung, Offline-Cache) ab. Ändern nur mit
-// Umzug des Datenordners und Test eines echten Updates.
+// Name: Die App heisst seit 01.12.2026 "Bauorbit" (productName, .exe, Verknüpfung). Der
+// Benutzerdatenordner bleibt aber %APPDATA%\BauView (Anmeldung, Offline-Cache, lokale
+// Datenbank) – siehe app.setPath('userData') unten. NIE entfernen, sonst sind nach dem
+// Update Anmeldung und lokale Daten weg und der Einzelstart-Schutz greift nicht mehr.
 
 const { app, BrowserWindow, Menu, shell, ipcMain, dialog, Notification, safeStorage, powerMonitor } = require('electron');
 const path = require('path');
 const fs = require('fs');
 const { autoUpdater } = require('electron-updater');
+
+// Muss vor allem anderen stehen (auch vor requestSingleInstanceLock, der am Datenordner hängt).
+try { app.setPath('userData', path.join(app.getPath('appData'), 'BauView')); } catch (e) {}
 
 let mainWindow = null;
 

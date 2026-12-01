@@ -1,6 +1,6 @@
 {
   "name": "bauview-desktop",
-  "version": "1.22.3",
+  "version": "1.23.0",
   "description": "Bauorbit – Bau-Management-Werkzeug (Desktop-Version)",
   "main": "src/main.js",
   "author": "Serdar Yavuz",
@@ -19,7 +19,7 @@
   },
   "build": {
     "appId": "ch.bauview.desktop",
-    "productName": "BauView",
+    "productName": "Bauorbit",
     "copyright": "Copyright © 2026 Serdar Yavuz",
     "directories": {
       "output": "dist"
@@ -46,7 +46,7 @@
       "allowToChangeInstallationDirectory": true,
       "createDesktopShortcut": true,
       "createStartMenuShortcut": true,
-      "shortcutName": "BauView"
+      "shortcutName": "Bauorbit"
     },
     "publish": {
       "provider": "github",
