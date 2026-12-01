@@ -1,7 +1,7 @@
 {
   "name": "bauview-desktop",
-  "version": "1.22.2",
-  "description": "BauView – Bau-Management-Werkzeug (Desktop-Version)",
+  "version": "1.22.3",
+  "description": "Bauorbit – Bau-Management-Werkzeug (Desktop-Version)",
   "main": "src/main.js",
   "author": "Serdar Yavuz",
   "license": "UNLICENSED",

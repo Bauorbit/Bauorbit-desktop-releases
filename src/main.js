@@ -1,4 +1,4 @@
-// BauView Desktop – Electron-Hauptprozess (Etappe 1)
+// Bauorbit Desktop – Electron-Hauptprozess (Etappe 1)
 // Verpackt die bestehende Web-App unverändert als installierbares Windows-Programm.
 // Noch OHNE Plan-Ordner-Anbindung (kommt in Etappe 2) - Ziel dieser Etappe ist ausschliesslich,
 // dass Installation, Start und automatische Updates zuverlässig funktionieren.
@@ -6,8 +6,13 @@
 // App-Kennung (package.json > build): "appId" ist frei wählbar, aber "nsis.guid" NIE ändern –
 // sie ist die Installations-Identität in Windows (Registry, Deinstallation, Update-Pfad) und
 // entspricht der GUID der ersten Installationen. Bewusst KEIN app.setAppUserModelId(): die
-// Kennung für Taskleiste/Benachrichtigungen kommt aus der Verknüpfung, mit der BauView
+// Kennung für Taskleiste/Benachrichtigungen kommt aus der Verknüpfung, mit der Bauorbit
 // gestartet wurde – so funktionieren alte (alte ID) und neue Verknüpfungen gleichermassen.
+//
+// Name: Die App heisst sichtbar "Bauorbit" (Fenster, Menü, Meldungen). "productName" in
+// package.json bleibt bewusst "BauView": daraus leiten sich .exe, Programmordner und der
+// Benutzerdatenordner (%APPDATA%\BauView: Anmeldung, Offline-Cache) ab. Ändern nur mit
+// Umzug des Datenordners und Test eines echten Updates.
 
 const { app, BrowserWindow, Menu, shell, ipcMain, dialog, Notification, safeStorage, powerMonitor } = require('electron');
 const path = require('path');
@@ -21,7 +26,7 @@ let mainWindow = null;
 // Instanzen hielten bisher alle dieselbe lokale Datenbank (IndexedDB) gleichzeitig offen und
 // blockierten sich gegenseitig - Ursache der gemeldeten durchgehenden Haenger/langen Ladezeiten
 // ("Datenbank reagiert nicht"), reproduziert und bestaetigt im Task-Manager (zwei parallele
-// BauView-Prozessgruppen). Ein zweiter Startversuch holt jetzt nur noch das bestehende Fenster
+// Bauorbit-Prozessgruppen). Ein zweiter Startversuch holt jetzt nur noch das bestehende Fenster
 // in den Vordergrund, statt eine zweite Instanz zu starten.
 const _gotSingleInstanceLock = app.requestSingleInstanceLock();
 if (!_gotSingleInstanceLock) {
@@ -44,7 +49,7 @@ function createWindow() {
     height: 900,
     minWidth: 900,
     minHeight: 600,
-    title: 'BauView',
+    title: 'Bauorbit',
     icon: path.join(__dirname, '..', 'build', 'icon.ico'),
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -109,7 +114,7 @@ function _openExternalSafe(url) {
 function buildMenu() {
   const template = [
     {
-      label: 'BauView',
+      label: 'Bauorbit',
       submenu: [
         { role: 'reload', label: 'Neu laden' },
         { role: 'toggledevtools', label: 'Entwicklertools (Diagnose)' },
@@ -275,14 +280,14 @@ ipcMain.handle('bauview:readLocalFile', async (event, absPath) => {
 // --- Server-Ordner-Beobachtung (neu) ---
 // Erkennt, wenn im Plan-Ordner (z.B. direkt vom SharePoint/OneDrive-Server oder aus einer
 // CAD-Software exportiert) eine neue oder geaenderte PDF-Datei abgelegt wird - unabhaengig davon,
-// ob das ueber BauViews eigenen Upload-Dialog oder von aussen (Kollege/CAD-Export direkt in den
+// ob das ueber Bauorbits eigenen Upload-Dialog oder von aussen (Kollege/CAD-Export direkt in den
 // synchronisierten Ordner) geschieht. Meldet erkannte, STABILE Dateien per IPC an die Web-
 // Oberflaeche (app.js), die die eigentliche Namens-Zuordnung zu einem bestehenden Plan sowie die
 // Bestaetigung/Uebernahme durch den Nutzer uebernimmt - hier in main.js passiert nur die reine
 // Dateisystem-Beobachtung.
 let _planWatcher = null;
 let _watchedPlanRoot = null;
-// Pfade, die BauView selbst gerade geschrieben hat (_saveLocalPlanCopy -> writeLocalFile oben) -
+// Pfade, die Bauorbit selbst gerade geschrieben hat (_saveLocalPlanCopy -> writeLocalFile oben) -
 // werden fuer kurze Zeit ignoriert, damit der Watcher nicht auf die eigenen ausgehenden Kopien aus
 // Etappe 2 anspringt (sonst wuerde jeder normale manuelle Upload sich selbst als "vom Server
 // erkannt" melden).
@@ -465,7 +470,7 @@ ipcMain.handle('bauview:notify', async (event, title, body) => {
 
 // --- Automatische Updates ---
 // Update-Dateien liegen im öffentlichen Supabase-Storage-Bucket "files" (derselbe Cloud-Speicher,
-// den BauView ohnehin für Fotos/Plan-PDFs nutzt), im Unterordner "app-updates/" - siehe
+// den Bauorbit ohnehin für Fotos/Plan-PDFs nutzt), im Unterordner "app-updates/" - siehe
 // package.json > build.publish. electron-updater lädt dort bei jeder Prüfung "latest.yml", und bei
 // verfügbarer neuer Version die passende .exe + .blockmap automatisch herunter (generic-Provider,
 // reines HTTPS GET, keine Zugangsdaten nötig).
@@ -485,7 +490,7 @@ function _sendUpdateStatus(payload) {
   if (payload.state !== 'downloading') _updLog(`[${app.getVersion()}] ${payload.state}${payload.version ? ' ' + payload.version : ''}${payload.message ? ' ' + payload.message : ''}`);
   if (payload.state !== 'checking' || !_lastUpdateStatus || _lastUpdateStatus.state !== 'downloaded') _lastUpdateStatus = payload;
   if (payload.state === 'downloaded') {
-    try { if (Notification.isSupported()) new Notification({ title: 'BauView-Update bereit', body: `Version ${payload.version || ''} ist geladen. Zum Installieren in BauView "Jetzt installieren & neu starten" klicken.` }).show(); } catch (e) {}
+    try { if (Notification.isSupported()) new Notification({ title: 'Bauorbit-Update bereit', body: `Version ${payload.version || ''} ist geladen. Zum Installieren in Bauorbit "Jetzt installieren & neu starten" klicken.` }).show(); } catch (e) {}
   }
   if (mainWindow && !mainWindow.isDestroyed()) {
     mainWindow.webContents.send('bauview:updateStatus', payload);
@@ -548,7 +553,7 @@ ipcMain.handle('bauview:checkForUpdates', async () => {
 
 // "Jetzt installieren & neu starten" - nur sinnvoll aufrufbar, nachdem 'update-downloaded'
 // gemeldet wurde. Beendet die App, installiert still im bisherigen Ordner (kein Installations-
-// Assistent) und startet BauView danach neu. Download ist differenziell (blockmap).
+// Assistent) und startet Bauorbit danach neu. Download ist differenziell (blockmap).
 ipcMain.handle('bauview:installUpdate', async () => {
   setImmediate(() => autoUpdater.quitAndInstall(true, true));
   return true;

@@ -1,6 +1,6 @@
-/* Baucockpit – Brücke zu BauView (Export in eine Richtung)
- * Nur aktiv, wenn das Baucockpit innerhalb von BauView (iframe) läuft.
- * Liest NIE BauView-Daten. Schickt auf ausdrücklichen Klick die Projektdaten an BauView,
+/* Baucockpit – Brücke zu Bauorbit (Export in eine Richtung)
+ * Nur aktiv, wenn das Baucockpit innerhalb von Bauorbit (iframe) läuft.
+ * Liest NIE Bauorbit-Daten. Schickt auf ausdrücklichen Klick die Projektdaten an Bauorbit,
  * dort öffnet sich „Neues Projekt eröffnen“ vorausgefüllt. */
 (function () {
   if (window.parent === window) return; // eigenständig geöffnet → nichts tun
@@ -49,8 +49,8 @@
     if (!ziel) return;
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'btn sm primary'; b.id = 'bv-export';
-    b.textContent = 'Als neues BauView-Projekt anlegen';
-    b.title = 'Übernimmt Adresse, Parzelle, Bauherr, Kennwerte und Kostenschätzung in ein neues BauView-Projekt';
+    b.textContent = 'Als neues Bauorbit-Projekt anlegen';
+    b.title = 'Übernimmt Adresse, Parzelle, Bauherr, Kennwerte und Kostenschätzung in ein neues Bauorbit-Projekt';
     b.onclick = senden;
     ziel.appendChild(b);
   });

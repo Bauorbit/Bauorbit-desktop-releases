@@ -1,4 +1,4 @@
-// BauView Desktop – Preload-Skript
+// Bauorbit Desktop – Preload-Skript
 // Läuft in einem eigenen, isolierten Kontext zwischen dem Electron-Hauptprozess und der Web-Seite.
 // Stellt der Web-App (app.js) NUR gezielt freigegebene Funktionen zur Verfügung - kein direkter,
 // unkontrollierter Zugriff auf Node.js/Dateisystem aus dem Web-Inhalt heraus (Sicherheitsprinzip
