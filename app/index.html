@@ -496,6 +496,91 @@ header.topbar{display:flex;align-items:center;gap:14px;padding:0 16px;height:58p
 .pdf-preview-frame{flex:1;width:100%;border:0;background:#5a5a5a}
 .cdb-overlay-head{flex-shrink:0;padding:14px 20px;border-bottom:1px solid var(--line)}
 .cdb-overlay-body{flex:1;overflow-y:auto;padding:20px}
+/* Rückgängig-Leiste nach dem Löschen (global, nicht erst mit dem Terminplan geladen) */
+.undo-bar{position:fixed;left:50%;bottom:22px;transform:translateX(-50%);z-index:10000;background:#1a1a1a;color:#fff;border-radius:12px;padding:10px 12px 10px 16px;display:flex;gap:10px;align-items:center;box-shadow:0 10px 30px rgba(0,0,0,.3);font-size:13.5px;max-width:calc(100vw - 32px)}
+.undo-bar button{background:rgba(255,255,255,.14);color:#fff;border-radius:8px;padding:6px 10px;font-weight:600;white-space:nowrap}
+.undo-bar button[data-u="undo"]{background:#fff;color:#1a1a1a}
+/* ---------- Pendenzen (intern, büroweit) ---------- */
+#todoOverlayBtn{position:relative}
+.tb-badge{position:absolute;top:-5px;right:-6px;min-width:16px;height:16px;padding:0 4px;border-radius:8px;background:#c0392b;color:#fff;font:700 10px/16px var(--sans);text-align:center;pointer-events:none}
+.tb-badge[hidden]{display:none}
+.pd-head{display:flex;align-items:center;gap:12px}
+.pd-head strong{font-size:15px}
+.pd-sub{font-size:12px;color:var(--muted)}
+.pd-wrap{flex:1;display:flex;min-height:0}
+.pd-side{width:250px;flex-shrink:0;border-right:1px solid var(--line);overflow-y:auto;padding:12px 8px;background:var(--highlight-bg)}
+.pd-side h4{font-size:11px;text-transform:uppercase;letter-spacing:.06em;color:var(--muted);margin:16px 10px 6px;font-weight:600}
+.pd-nav{display:flex;align-items:center;gap:10px;width:100%;padding:8px 10px;border-radius:8px;font-size:13.5px;color:var(--ink);text-align:left;background:none;border:0;cursor:pointer}
+.pd-nav:hover{background:var(--rail-hover)}
+.pd-nav.on{background:var(--paper);font-weight:600;box-shadow:0 1px 2px rgba(0,0,0,.06)}
+.pd-nav .ic{width:22px;display:flex;justify-content:center;flex-shrink:0}
+.pd-nav .l{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+.pd-nav .n{margin-left:auto;font-size:12px;color:var(--muted)}
+.pd-col{flex:1;min-width:0;display:flex;flex-direction:column}
+.pd-list-head{padding:20px 24px 8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap}
+.pd-list-head h2{margin:0;font-size:22px;flex:1;min-width:160px}
+.pd-search{border:1px solid var(--line);border-radius:8px;padding:7px 10px;font-size:13px;width:200px;max-width:100%;background:var(--paper)}
+.pd-add{margin:8px 24px;display:flex;align-items:center;gap:10px;border:1px solid var(--line);border-radius:10px;padding:0 14px;background:var(--paper);color:var(--ui-acc,var(--ink));font-size:18px}
+.pd-add input{flex:1;border:0;outline:0;padding:12px 0;font-size:14px;background:transparent;color:var(--ink);min-width:0}
+.pd-list{flex:1;overflow-y:auto;padding:4px 24px 40px}
+.pd-row{display:flex;align-items:center;gap:12px;padding:10px 12px;border:1px solid var(--line);border-radius:10px;margin-bottom:6px;background:var(--paper);cursor:pointer;transition:background .12s}
+.pd-row:hover{background:var(--highlight-bg)}
+.pd-row.sel{border-color:var(--ui-acc,var(--ink));box-shadow:inset 0 0 0 1px var(--ui-acc,var(--ink))}
+.pd-chk{width:22px;height:22px;border-radius:50%;border:2px solid var(--muted);background:none;flex-shrink:0;display:grid;place-items:center;font-size:12px;line-height:1;color:#fff;cursor:pointer;padding:0}
+.pd-chk.sm{width:18px;height:18px;font-size:10px}
+.pd-chk:hover{border-color:var(--ui-acc,var(--ink))}
+.pd-row.done .pd-chk,.pd-chk.on{background:var(--ui-acc,var(--ink));border-color:var(--ui-acc,var(--ink))}
+.pd-row.done .pd-title{text-decoration:line-through;color:var(--muted)}
+.pd-mid{flex:1;min-width:0}
+.pd-title{font-size:14px;color:var(--ink);overflow-wrap:anywhere}
+.pd-meta{font-size:12px;color:var(--muted);display:flex;gap:4px 12px;flex-wrap:wrap;margin-top:3px}
+.pd-meta .late{color:#c0392b;font-weight:600}
+.pd-meta .today{color:var(--ui-acc,var(--ink));font-weight:600}
+.pd-avs{display:flex;padding-left:6px}
+.pd-av{width:24px;height:24px;border-radius:50%;background:var(--steel-light);color:var(--ink);font-size:10px;font-weight:700;display:grid;place-items:center;border:2px solid var(--paper);margin-left:-6px;overflow:hidden;flex-shrink:0}
+.pd-av img{width:100%;height:100%;object-fit:cover}
+.pd-av.sm{width:20px;height:20px;font-size:9px;margin:0;border:0}
+.pd-star{background:none;border:0;font-size:18px;color:var(--muted);cursor:pointer;padding:2px 4px;flex-shrink:0}
+.pd-star.on{color:#e0a100}
+.pd-empty{padding:30px 0;text-align:center;color:var(--muted);font-size:14px}
+.pd-done-toggle{background:none;border:0;font-size:13px;font-weight:600;color:var(--ink);padding:12px 4px 8px;cursor:pointer}
+.pd-detail{width:360px;flex-shrink:0;border-left:1px solid var(--line);overflow-y:auto;padding:16px;background:var(--highlight-bg);display:flex;flex-direction:column;gap:12px}
+.pd-d-top{display:none}
+.pd-d-head{display:flex;align-items:flex-start;gap:10px;background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:12px}
+.pd-d-head .pd-chk{margin-top:4px}
+.pd-d-title{flex:1;border:0;outline:0;resize:vertical;font:600 16px/1.35 var(--sans);color:var(--ink);background:transparent;min-height:44px}
+.pd-box{background:var(--paper);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.pd-box select,.pd-box textarea,.pd-due input{width:100%;border:1px solid var(--line);border-radius:8px;padding:7px 9px;font:13px var(--sans);background:var(--paper);color:var(--ink);box-sizing:border-box}
+.pd-box textarea{resize:vertical}
+.pd-lbl{font-size:11px;text-transform:uppercase;letter-spacing:.05em;color:var(--muted);font-weight:600;margin-bottom:8px}
+.pd-step{display:flex;align-items:center;gap:8px;padding:4px 0;border-bottom:1px solid var(--line-2)}
+.pd-step input{flex:1;border:0;outline:0;font-size:13px;background:transparent;color:var(--ink);min-width:0}
+.pd-step.done input{text-decoration:line-through;color:var(--muted)}
+.pd-x{background:none;border:0;color:var(--muted);font-size:16px;cursor:pointer;padding:0 4px}
+.pd-newstep{width:100%;border:0;outline:0;font-size:13px;padding:8px 0 2px;background:transparent;color:var(--ui-acc,var(--ink))}
+.pd-chips{display:flex;flex-wrap:wrap;gap:6px}
+.pd-chip{border:1px solid var(--line);border-radius:999px;padding:5px 11px;font-size:12.5px;background:var(--paper);color:var(--ink);cursor:pointer}
+.pd-chip:hover{border-color:var(--ui-acc,var(--ink))}
+.pd-chip.on{background:var(--ui-acc,var(--ink));color:#fff;border-color:transparent}
+.pd-due{display:flex;flex-wrap:wrap;gap:6px}
+.pd-due input{margin-bottom:2px}
+.pd-hint{font-size:12px;color:var(--muted);padding:4px 10px}
+.pd-d-foot{display:flex;align-items:center;justify-content:space-between;gap:10px;font-size:12px;color:var(--muted);margin-top:auto;padding-top:6px}
+@media(max-width:720px){
+  .pd-head{padding:10px 12px}
+  .pd-sub{display:none}
+  .pd-wrap{flex-direction:column}
+  .pd-side{width:auto;border-right:0;border-bottom:1px solid var(--line);display:flex;overflow-x:auto;overflow-y:hidden;padding:8px 12px;gap:6px;flex-shrink:0}
+  .pd-side h4,.pd-side .pd-hint{display:none}
+  .pd-nav{width:auto;white-space:nowrap;flex-shrink:0;border:1px solid var(--line);border-radius:999px;padding:6px 12px;background:var(--paper)}
+  .pd-nav .l{overflow:visible}
+  .pd-list-head{padding:14px 12px 6px}
+  .pd-search{width:100%}
+  .pd-add{margin:6px 12px}
+  .pd-list{padding:4px 12px 40px}
+  .pd-detail{position:fixed;inset:0;width:auto;z-index:510;border:0}
+  .pd-d-top{display:block}
+}
 .userchip{display:flex;align-items:center;gap:9px;font-size:13px;padding:5px 10px 5px 6px;border-radius:24px;background:var(--paper);border:1px solid var(--line);transition:.12s}
 .userchip:hover{border-color:var(--brand-red)}
 .userinfo{display:flex;flex-direction:column;align-items:flex-start;line-height:1.15}
@@ -1257,6 +1342,7 @@ html.ios nav.rail .ui-ic{width:20px;height:20px;flex-shrink:0}
     </div>
     <div class="spacer"></div>
     <div class="netpill online" id="netPill"><span class="dot"></span><span id="netText">Online</span></div>
+    <button class="topbar-icon-btn" id="todoOverlayBtn" title="Pendenzen (intern)">☑</button>
     <button class="topbar-icon-btn" id="dirOverlayBtn" title="Firmenverzeichnis (projektübergreifend)">🏢</button>
     <button class="topbar-icon-btn" id="topbarSettingsBtn" title="Einstellungen">⚙</button>
     <label class="offline-switch" id="offlineSwitchWrap" title="Pläne dieses Projekts offline verfügbar machen">
@@ -3706,13 +3792,13 @@ function cloudIsAdmin(email){
   return a && email && email.trim().toLowerCase()===a;
 }
 // Tabellen, die in die Cloud synchronisiert werden (entspricht STORES ohne 'app')
-const CLOUD_TABLES = ['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','schedules','costplans','trash'];
+const CLOUD_TABLES = ['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','schedules','costplans','todos','trash'];
 // Tabellen, die erst mit einer neueren Version hinzugekommen sind und in Supabase evtl. noch nicht
 // angelegt wurden (SQL muss manuell im Supabase SQL Editor ausgeführt werden). Solange eine solche
 // Tabelle fehlt, bleiben die Daten lokal erhalten, es gibt KEINE rote Fehler-Pille und vor allem wird
 // die Tabelle NICHT im Live-Sync abonniert - ein Abo auf eine fehlende Tabelle würde sonst den
 // gesamten Realtime-Kanal (alle Tabellen) in einen Fehlerzustand bringen.
-const CLOUD_OPTIONAL_TABLES = ['schedules','costplans','trash'];
+const CLOUD_OPTIONAL_TABLES = ['schedules','costplans','trash','todos'];
 const _cloudMissingTables = new Set();
 const _cloudPresentTables = new Set();
 function _isMissingTableErr(e){
@@ -4606,8 +4692,8 @@ let CURRENT_USER={name:'', initials:'?', email:'', role:''};
 // Sichtbare Build-Version – bei jeder Auslieferung hochzählen. Zeigt sich in der Kopfzeile und
 // auf dem Anmeldebildschirm, damit sich auf jedem Gerät sofort prüfen lässt, ob wirklich der
 // aktuelle Stand geladen wurde (statt bei "unterschiedlichem Stand"-Problemen zu raten).
-const BUILD_VERSION='2026-12-01.24';
-const APP_VERSION='1.20.1'; // Versionsnummer wie Installer/Mobile (unauffällig unten in der Seitenleiste angezeigt)
+const BUILD_VERSION='2026-12-01.25';
+const APP_VERSION='1.20.2'; // Versionsnummer wie Installer/Mobile (unauffällig unten in der Seitenleiste angezeigt)
 let CURRENT_AUTH=null; // aktueller Cloud-Login (Auth-User), null = nicht eingeloggt
 const BKP_CRB2017=[['0','Grundstück','H'],['00','Vorstudien','G'],['000','Übergangsposition','P'],['001','Grundstücksbeurteilung, Machbarkeitsstudien','P'],['002','Vermessung, Vermarkung','P'],['003','Geotechnische und weitere Gutachten','P'],['003.1','Baugrund','S'],['003.2','Grundwasser','S'],['003.3','Altlasten','S'],['003.4','Weitere Gutachten','S'],['004','Quartierplankosten, Richtplankosten','P'],['006','Umweltverträglichkeitsprüfung','P'],['009','Übriges','P'],['01','Grundstücks- bzw. Baurechtserwerb','G'],['010','Übergangsposition','P'],['011','Grundstückserwerb','P'],['012','Baurechtserwerb','P'],['013','Brandmauereinkauf','P'],['018','Sanierung Altlasten','P'],['019','Übriges','P'],['02','Nebenkosten zu Grundstücks- bzw. Baurechtserwerb','G'],['020','Übergangsposition','P'],['021','Handänderungssteuer','P'],['022','Notariatskosten','P'],['023','Grundbuchgebühren','P'],['024','Anwaltskosten, Gerichtskosten','P'],['025','Vermittlungsprovisionen','P'],['029','Übriges','P'],['03','Abfindungen, Servitute, Beiträge','G'],['030','Übergangsposition','P'],['031','Abfindungen an Mieter und Pächter','P'],['032','Inkonvenienzentschädigungen','P'],['033','Errichtung von Servituten','P'],['034','Ablösung von Servituten','P'],['035','Wirtschaftspatente','P'],['036','Beiträge Melioration','P'],['037','Beiträge Güterzusammenlegung','P'],['038','Perimeterbeiträge','P'],['039','Übriges','P'],['04','Finanzierung vor Baubeginn','G'],['040','Übergangsposition','P'],['041','Errichten von Hypotheken auf Grundstück','P'],['042','Hypothekarzinsen','P'],['043','Baurechtszinsen','P'],['044','Darlehenszinsen','P'],['045','Eigenkapitalzinsen','P'],['046','Grundstücksteuern','P'],['048','Versicherungen bis Baubeginn','P'],['049','Übriges','P'],['05','Leitungen ausserhalb Grundstück','G'],['050','Übergangsposition','P'],['051','Erdarbeiten','P'],['052','Kanalisationsleitungen','P'],['053','Elektroleitungen, Gebäudeautomation','P'],['054','Leitungen für HLK-Anlagen','P'],['055','Sanitärleitungen','P'],['056','Nebenarbeiten','P'],['059','Übriges','P'],['06','Verkehrsanlagen ausserhalb Grundstück','G'],['060','Übergangsposition','P'],['061','Strassen','P'],['062','Bahnen','P'],['063','Wasserwege','P'],['069','Übriges','P'],['09','Honorare','G'],['090','Übergangsposition','P'],['091','Architekt','P'],['092','Bauingenieur','P'],['093','Elektroingenieur','P'],['094','HLK-Ingenieur','P'],['095','Sanitäringenieur','P'],['096','Landschaftsarchitekt','P'],['097','Spezialisten 1','P'],['097.0','Geometer','S'],['097.1','Geologe, Geotechniker','S'],['098','Spezialisten 2','P'],['098.2','Bauökonom','S'],['098.6','Verkaufsaufwendungen','S'],['099','Übriges','P'],['1','Vorbereitungsarbeiten','H'],['10','Bestandsaufnahmen, Baugrunduntersuchungen','G'],['100','Übergangsposition','P'],['101','Bestandsaufnahmen','P'],['101.1','Planaufnahmen','S'],['101.2','Schadstoffuntersuchungen','S'],['101.3','Erschütterungsmessungen','S'],['101.4','Rissprotokolle','S'],['101.5','Bestandsaufnahmen Bausubstanz','S'],['101.6','Bestandsaufnahmen Gebäudetechnik','S'],['101.7','Weitere Aufnahmen','S'],['102','Baugrunduntersuchungen','P'],['103','Grundwasseruntersuchungen','P'],['104','Baugespann','P'],['109','Übriges','P'],['11','Räumungen, Terrainvorbereitungen','G'],['110','Übergangsposition','P'],['111','Rodungen','P'],['112','Rückbau','P'],['112.0','Demontagen','S'],['112.1','Abbrüche','S'],['112.2','Entsorgung spezieller Bauteile','S'],['113','Sanierung Altlasten','P'],['114','Erdbewegungen','P'],['114.0','Baustelleneinrichtung','S'],['114.1','Erdarbeiten','S'],['119','Übriges','P'],['12','Sicherungen, Provisorien','G'],['120','Übergangsposition','P'],['121','Sicherung vorhandener Anlagen','P'],['122','Provisorien','P'],['123','Unterfangungen','P'],['123.0','Baustelleneinrichtungen','S'],['123.1','Gerüste','S'],['123.2','Spezielle Unterfangungsarbeiten','S'],['123.3','Erdarbeiten','S'],['123.4','Kanalisationen','S'],['123.5','Beton- und Stahlbetonarbeiten','S'],['123.6','Mauerarbeiten','S'],['129','Übriges','P'],['13','Gemeinsame Baustelleneinrichtung','G'],['130','Übergangsposition','P'],['131','Abschrankungen','P'],['132','Zufahrten, Plätze','P'],['133','Büro Bauleitung','P'],['134','Unterkünfte, Verpflegungseinrichtungen','P'],['135','Provisorische Installationen','P'],['135.0','Kanalisationen','S'],['135.1','Elektro','S'],['135.2','HLK-Anlagen, Gebäudeautomation','S'],['135.3','Wasser','S'],['135.4','Telekommunikation','S'],['136','Kosten für Energie, Wasser und dgl.','P'],['137','Provisorische Abschlüsse und Abdeckungen','P'],['138','Sortierung Bauabfälle','P'],['139','Übriges','P'],['14','Anpassungen an bestehenden Bauten','G'],['140','Übergangsposition','P'],['141','Terraingestaltung, Rohbau 1','P'],['141.0','Erdarbeiten','S'],['141.1','Baumeisterarbeiten','S'],['141.2','Montagebau in Beton, vorgefertigtem Mauerwerk','S'],['141.3','Montagebau in Stahl','S'],['141.4','Montagebau in Holz','S'],['141.5','Montagebau als Leichtkonstruktion','S'],['141.6','Natur- und Kunststeinarbeiten','S'],['142','Rohbau 2','P'],['142.1','Fenster, Aussentüren, Tore','S'],['142.2','Spenglerarbeiten','S'],['142.3','Blitzschutzinstallationen','S'],['142.4','Bedachungsarbeiten','S'],['142.5','Spezielle Dichtungen und Dämmungen','S'],['142.6','Fassadenputze','S'],['142.7','Äussere Oberflächenbehandlungen','S'],['142.8','Äussere Abschlüsse, Sonnenschutzanlagen','S'],['143','Elektroanlagen','P'],['144','HLK-Anlagen, Gebäudeautomation','P'],['145','Sanitäranlagen','P'],['146','Transportanlagen, Lageranlagen','P'],['147','Ausbau 1','P'],['147.1','Gipserarbeiten','S'],['147.2','Metallbauarbeiten','S'],['147.3','Schreinerarbeiten','S'],['147.4','Innere Spezialverglasungen','S'],['147.5','Schliessanlagen','S'],['147.6','Innere Abschlüsse','S'],['147.7','Elementwände','S'],['148','Ausbau 2','P'],['148.1','Bodenbeläge','S'],['148.2','Wandbeläge, Wandbekleidungen','S'],['148.3','Deckenbekleidungen','S'],['148.4','Hafnerarbeiten','S'],['148.5','Innere Oberflächenbehandlungen','S'],['148.6','Bautrocknung','S'],['148.7','Baureinigung','S'],['148.8','Gärtnerarbeiten','S'],['149','Übriges','P'],['15','Anpassungen an bestehenden Erschliessungsanlagen','G'],['150','Übergangsposition','P'],['151','Erdarbeiten','P'],['152','Kanalisationsleitungen','P'],['153','Elektroleitungen, Gebäudeautomation','P'],['154','Leitungen für HLK-Anlagen','P'],['155','Sanitärleitungen','P'],['156','Nebenarbeiten','P'],['159','Übriges','P'],['16','Anpassungen an bestehenden Verkehrsanlagen','G'],['160','Übergangsposition','P'],['161','Strassen','P'],['162','Bahnen','P'],['163','Wasserwege','P'],['169','Übriges','P'],['17','Spezialtiefbau','G'],['170','Übergangsposition','P'],['171','Pfähle','P'],['172','Baugrubenabschlüsse','P'],['173','Aussteifungen','P'],['174','Anker','P'],['175','Grundwasserabdichtungen','P'],['176','Wasserhaltung','P'],['176.0','Offene Wasserhaltung','S'],['176.1','Grundwasserabsenkungen','S'],['177','Baugrundverbesserungen','P'],['178','Nebenarbeiten','P'],['179','Übriges','P'],['19','Honorare','G'],['190','Übergangsposition','P'],['191','Architekt','P'],['192','Bauingenieur','P'],['193','Elektroingenieur','P'],['194','HLK-Ingenieur','P'],['195','Sanitäringenieur','P'],['196','Landschaftsarchitekt','P'],['197','Spezialisten 1','P'],['197.0','Geometer','S'],['197.1','Geologe, Geotechniker','S'],['197.2','Fachkoordinator','S'],['197.6','Gebäudeautomationsingenieur','S'],['198','Spezialisten 2','P'],['198.2','Bauökonom','S'],['198.5','Brandschutzingenieur','S'],['199','Übriges','P'],['2','Gebäude','H'],['20','Baugrube','G'],['200','Übergangsposition','P'],['201','Baugrubenaushub','P'],['201.0','Baustelleneinrichtung','S'],['201.1','Erdarbeiten','S'],['201.2','Kontaminiertes Material','S'],['209','Übriges','P'],['21','Rohbau 1','G'],['210','Übergangsposition','P'],['211','Baumeisterarbeiten','P'],['211.0','Baustelleneinrichtung','S'],['211.1','Gerüste','S'],['211.3','Baumeisteraushub','S'],['211.4','Kanalisationen im Gebäude','S'],['211.5','Beton- und Stahlbetonarbeiten','S'],['211.6','Mauerarbeiten','S'],['211.7','Instandsetzungsarbeiten','S'],['211.8','Witterungsbedingte Massnahmen','S'],['212','Montagebau in Beton, vorgefertigtem Mauerwerk','P'],['212.0','Baustelleneinrichtung','S'],['212.1','Gerüste','S'],['212.2','Elemente aus Beton','S'],['212.3','Elemente aus vorgefertigtem Mauerwerk','S'],['212.4','Elemente aus Porenbeton','S'],['213','Montagebau in Stahl','P'],['213.0','Baustelleneinrichtung','S'],['213.1','Gerüste','S'],['213.2','Stahlkonstruktionen','S'],['213.5','Äussere Bekleidungen','S'],['214','Montagebau in Holz','P'],['214.0','Baustelleneinrichtung','S'],['214.1','Zimmerarbeiten','S'],['214.2','Ingenieurholzbau','S'],['214.3','Holzelementbau','S'],['214.4','Äussere Bekleidungen, Gesimse, Treppen','S'],['214.5','Gerüste','S'],['214.6','Geneigte Dächer, Unterkonstruktionen','S'],['215','Montagebau als Leichtkonstruktion','P'],['215.0','Baustelleneinrichtung','S'],['215.1','Gerüste','S'],['215.2','Fassadenbau','S'],['215.4','Traggerippe','S'],['215.5','Äussere Bekleidungen','S'],['216','Natur- und Kunststeinarbeiten','P'],['216.0','Natursteinarbeiten','S'],['216.1','Kunststeinarbeiten','S'],['217','Schutzraumabschlüsse','P'],['219','Übriges','P'],['22','Rohbau 2','G'],['220','Übergangsposition','P'],['221','Fenster, Aussentüren, Tore','P'],['221.0','Fenster aus Holz-Metall','S'],['221.1','Fenster aus Holz','S'],['221.2','Fenster aus Kunststoff','S'],['221.3','Fenster aus Stahl','S'],['221.4','Fenster aus Aluminium','S'],['221.5','Aussentüren, Tore aus Holz','S'],['221.6','Aussentüren, Tore aus Metall','S'],['221.7','Schaufensteranlagen','S'],['221.8','Spezielle äussere lichtdurchlässige Bauteile','S'],['221.9','Metallbaufertigteile','S'],['222','Spenglerarbeiten','P'],['223','Bedachungsarbeiten','P'],['224','Deckungen','P'],['224.0','Deckungen geneigte Dächer','S'],['224.1','Dichtungsbeläge Flachdächer','S'],['224.2','Glaseinbauten in geneigten Dächern','S'],['224.3','Gerüste','S'],['224.4','Spezielle Dichtungen und Dämmungen','S'],['225','Fugendichtungen','P'],['225.0','Fugendichtungen','S'],['225.1','Spezielle Dämmungen','S'],['225.2','Spezielle Feuchtigkeitsabdichtungen','S'],['225.3','Brandschutzbekleidungen und dgl.','S'],['225.4','Fassadenputze','S'],['226','Gerüste','P'],['226.0','Aussenputze','S'],['226.1','Verputzte Aussenwärmedämmungen','S'],['226.2','Äussere Oberflächenbehandlungen','S'],['227','Äussere Oberflächenbehandlungen','P'],['227.0','Gerüste','S'],['227.1','Äussere Malerarbeiten','S'],['227.2','Äussere Holzschutzarbeiten','S'],['227.3','Äussere Holzbehandlungsarbeiten','S'],['228','Äussere Abschlüsse, Sonnenschutzanlagen','P'],['228.0','Fenster- und Fenstertürläden','S'],['228.1','Rollläden','S'],['228.2','Lamellenstoren (Raffstoren)','S'],['228.3','Markisen','S'],['228.4','Blendschutzanlagen','S'],['228.5','Insektenschutz','S'],['228.6','Äussere bewegliche Gitterabschlüsse','S'],['229','Übriges','P'],['23','Elektroanlagen','G'],['230','Übergangsposition','P'],['231','Starkstromanlagen','P'],['231.0','Netzersatzanlagen','S'],['231.1','Hoch- und Mittelspannungsanlagen','S'],['231.2','Schaltgerätekombinationen','S'],['231.3','Blindstromkompensations-Anlagen','S'],['231.4','Sicherheitsanlagen','S'],['231.5','Energieerzeugungsanlagen','S'],['231.9','Übriges','S'],['232','Starkstrominstallationen','P'],['232.0','Erschliessungen','S'],['232.1','Erdungen und Schutzpotenzialausgleich','S'],['232.2','Rohranlagen','S'],['232.3','Installationssysteme','S'],['232.4','Haupt- und Steigleitungen','S'],['232.5','Lichtinstallationen','S'],['232.6','Kraftinstallationen','S'],['232.7','HLKS-Installationen','S'],['232.9','Übriges','S'],['233','Leuchten und Lampen','P'],['233.0','Lieferung','S'],['233.1','Montage','S'],['234','Elektrogeräte','P'],['235','Schwachstromanlagen','P'],['235.0','Telekommunikationsanlagen','S'],['235.1','Radio- und Fernsehanlagen','S'],['235.2','Multimediaanlagen','S'],['235.3','Informatikanlagen','S'],['235.4','Kommunikationsanlagen','S'],['235.8','Sicherheitsanlagen','S'],['235.9','Übriges','S'],['236','Schwachstrominstallationen','P'],['236.1','Installationen zu Telekommunikationsanlagen','S'],['236.2','Radio- und Fernsehanlagen','S'],['236.3','Multimedia-Installationen','S'],['236.4','UKV-Installationen','S'],['236.5','Installationen zu Kommunikationsanlagen','S'],['236.6','Audio-, Video- und Uhreninstallationen','S'],['236.7','Sicherheitsinstallationen','S'],['236.8','Brandschutzinstallationen','S'],['236.9','Übriges','S'],['237','Gebäudeautomations-Installationen','P'],['238','Provisorische Installationen','P'],['239','Übriges','P'],['24','HLK-Anlagen, Gebäudeautomation','G'],['240','Übergangsposition','P'],['242','Heizungsanlagen','P'],['242.0','Apparate','S'],['242.1','Leitungen','S'],['242.2','Armaturen, Instrumente','S'],['242.3','Regelung','S'],['242.4','Schaltgerätekombinationen','S'],['242.5','Transport, Montage','S'],['242.6','Dämmungen','S'],['242.7','Unternehmerdienstleistungen','S'],['244','Lufttechnische Anlagen','P'],['244.0','Apparate','S'],['244.1','Leitungen','S'],['244.2','Armaturen, Instrumente','S'],['244.3','Regelung','S'],['244.4','Schaltgerätekombinationen','S'],['244.5','Transport, Montage','S'],['244.6','Dämmungen','S'],['244.7','Unternehmerdienstleistungen','S'],['245','Rauch- und Wärmeabzugsanlagen','P'],['245.0','Apparate','S'],['245.1','Leitungen','S'],['245.2','Armaturen, Instrumente','S'],['245.3','Regelung','S'],['245.4','Schaltgerätekombinationen','S'],['245.5','Transport, Montage','S'],['245.6','Dämmungen','S'],['245.7','Unternehmerdienstleistungen','S'],['246','Kälteanlagen','P'],['246.0','Apparate','S'],['246.1','Leitungen','S'],['246.2','Armaturen, Instrumente','S'],['246.3','Regelung','S'],['246.4','Schaltgerätekombinationen','S'],['246.5','Transport, Montage','S'],['246.6','Dämmungen','S'],['246.7','Unternehmerdienstleistungen','S'],['247','Spezialanlagen','P'],['247.4','Schutzraumbelüftungen','S'],['247.5','Thermische Solaranlagen','S'],['247.6','Spezielle Energieerzeugung','S'],['247.7','Staubsaugeranlagen','S'],['248','Gebäudeautomation','P'],['248.1','Managementebene','S'],['248.2','Automationsebene','S'],['248.3','Feldebene','S'],['248.4','Raumautomation','S'],['248.5','Automationsnetzwerk','S'],['248.6','Schaltgerätekombinationen','S'],['248.7','Integration','S'],['249','Übriges','P'],['25','Sanitäranlagen','G'],['250','Übergangsposition','P'],['251','Allgemeine Sanitärapparate','P'],['251.0','Lieferung','S'],['251.1','Montage','S'],['252','Spezielle Sanitärapparate','P'],['252.0','Lieferung','S'],['252.1','Montage','S'],['253','Versorgungs- und Entsorgungsapparate','P'],['253.0','Wassernachbehandlung','S'],['253.1','Wassererwärmer','S'],['253.2','Abwasserhebeanlagen','S'],['253.3','Druckluftzeuger','S'],['253.6','Thermische Solaranlagen','S'],['254','Sanitärleitungen','P'],['254.1','Kaltwasserleitungen','S'],['254.2','Warmwasserleitungen','S'],['254.3','Drucklufttleitungen','S'],['254.4','Gasleitungen','S'],['254.5','Löschleitungen','S'],['254.6','Leitungen für thermische Solaranlagen','S'],['254.7','Schmutzwasserleitungen','S'],['254.8','Regenwasserleitungen','S'],['254.9','Grundleitungen','S'],['255','Dämmungen','P'],['256','Sanitärinstallationselemente','P'],['256.0','Lieferung','S'],['256.1','Montage','S'],['257','Löschanlagen','P'],['257.1','Sprinkleranlagen','S'],['257.2','Feuerlöschposten','S'],['258','Kücheneinrichtungen','P'],['259','Übriges','P'],['26','Transportanlagen, Lageranlagen','G'],['260','Übergangsposition','P'],['261','Aufzüge','P'],['262','Fahrtreppen, Fahrstei ge','P'],['263','Fassadenreinigungsanlagen','P'],['264','Sonstige Förderanlagen','P'],['265','Hebeeinrichtungen','P'],['266','Parkieranlagen','P'],['269','Übriges','P'],['27','Ausbau 1','G'],['270','Übergangsposition','P'],['271','Gipserarbeiten','P'],['271.0','Innenputze','S'],['271.1','Trockenbauarbeiten','S'],['271.2','Gerüste','S'],['272','Metallbauarbeiten','P'],['272.0','Innentüren aus Metall','S'],['272.1','Metallbaufertigteile','S'],['272.2','Allgemeine Metallbauarbeiten','S'],['272.3','Innere Verglasungen','S'],['272.4','Schutzraumteile','S'],['273','Schreinerarbeiten','P'],['273.0','Innentüren','S'],['273.1','Wandschränke, Gestelle und dgl.','S'],['273.2','Innere Verglasungen','S'],['273.3','Allgemeine Schreinerarbeiten','S'],['274','Innere Spezialverglasungen','P'],['275','Schliessanlagen','P'],['276','Innere Abschlüsse','P'],['276.0','Verdunkelungseinrichtungen','S'],['276.1','Innere bewegliche Gitterabschlüsse','S'],['276.2','Vorhangsysteme','S'],['277','Elementwände','P'],['277.0','Versetzbare Elementwände','S'],['277.1','Schiebe- und Faltwände','S'],['277.2','Fest stehende Elementwände','S'],['278','Beschriftungen, Markierungen, Signaletik','P'],['279','Übriges','P'],['28','Ausbau 2','G'],['280','Übergangsposition','P'],['281','Bodenbeläge','P'],['281.0','Estriche (Unterlagsböden)','S'],['281.1','Fugenlose Bodenbeläge','S'],['281.2','Bodenbeläge aus Kunststoffen, Textilien und dgl.','S'],['281.4','Bodenbeläge aus Naturstein','S'],['281.5','Bodenbeläge aus Kunststein','S'],['281.6','Bodenbeläge aus Holz','S'],['281.7','Bodenbeläge aus Platten','S'],['281.8','Doppelböden','S'],['281.9','Sockel','S'],['282','Wandbeläge, Wandbekleidungen','P'],['282.0','Fugenlose Wandbeläge','S'],['282.1','Tapeziererarbeiten','S'],['282.2','Wandbekleidungen aus Naturstein','S'],['282.3','Wandbekleidungen aus Kunststein','S'],['282.4','Wandbeläge aus Platten','S'],['282.5','Wandbekleidungen aus Holz und Holzwerkstoffen','S'],['282.6','Wandbekleidungen aus Kunststoffen, Textilien und dgl.','S'],['282.7','Gerüste','S'],['283','Deckenbekleidungen','P'],['283.0','Gerüste','S'],['283.1','Deckenbekleidungen aus Metall','S'],['283.2','Deckenbekleidungen aus Gips','S'],['283.3','Deckenbekleidungen aus Mineralfasern','S'],['283.4','Deckenbekleidungen aus Holz und Holzwerkstoffen','S'],['283.5','Deckenbekleidungen aus Kunststoffen, Textilien und dgl.','S'],['284','Hafnerarbeiten','P'],['285','Innere Oberflächenbehandlungen','P'],['285.0','Gerüste','S'],['285.1','Innere Malerarbeiten','S'],['285.2','Innere Holzschutzarbeiten','S'],['285.3','Innere Holzbehandlungsarbeiten','S'],['286','Bautrocknung','P'],['287','Baureinigung','P'],['288','Gärtnerarbeiten (Gebäude)','P'],['289','Übriges','P'],['29','Honorare','G'],['290','Übergangsposition','P'],['291','Architekt','P'],['292','Bauingenieur','P'],['293','Elektroingenieur','P'],['294','HLK-Ingenieur','P'],['295','Sanitäringenieur','P'],['296','Landschaftsarchitekt','P'],['297','Spezialisten 1','P'],['297.0','Geometer','S'],['297.1','Geologe, Geotechniker','S'],['297.2','Innenarchitekt','S'],['297.3','Bauphysiker','S'],['297.4','Akustiker','S'],['297.5','Fachkoordinator','S'],['297.6','Gebäudeautomationsingenieur','S'],['297.7','Fassadeningenieur','S'],['298','Spezialisten 2','P'],['298.2','Bauökonom','S'],['298.3','Prüfingenieur','S'],['298.4','Umweltingenieur','S'],['298.5','Brandschutzingenieur','S'],['299','Übriges','P'],['3','Betriebseinrichtungen','H'],['30','Baugrube','G'],['300','Übergangsposition','P'],['301','Baugruben aushub','P'],['309','Übriges','P'],['31','Rohbau 1','G'],['311','Baumeisterarbeiten','P'],['312','Montagebau in Beton, vorgefertigtem Mauerwerk','P'],['313','Montagebau in Stahl','P'],['314','Montagebau in Holz','P'],['315','Montagebau als Leichtkonstruktion','P'],['316','Natur- und Kunststeinarbeiten','P'],['317','Schutzraumabschlüsse','P'],['319','Übriges','P'],['32','Rohbau 2','G'],['320','Übergangsposition','P'],['321','Fenster, Aussentüren, Tore','P'],['322','Spenglerarbeiten','P'],['323','Blitzschutzanlagen','P'],['324','Bedachungsarbeiten','P'],['325','Spezielle Dichtungen und Dämmungen','P'],['326','Fassadenputze','P'],['327','Äussere Oberflächenbehandlungen','P'],['328','Äussere Abschlüsse, Sonnenschutzanlagen','P'],['329','Übriges','P'],['33','Elektroanlagen','G'],['330','Übergangsposition','P'],['331','Starkstromapparate','P'],['332','Starkstrominstallationen','P'],['333','Leuchten und Lampen','P'],['334','Elektrogeräte','P'],['335','Schwachstromapparate','P'],['336','Schwachstrominstallationen','P'],['337','Gebäudeautomations-Installationen','P'],['338','Provisorische Installationen','P'],['339','Übriges','P'],['34','HLK-Anlagen, Gebäudeautomation','G'],['340','Übergangsposition','P'],['342','Heizungsanlagen','P'],['344','Lufttechnische Anlagen','P'],['345','Rauch- und Wärmeabzugsanlagen','P'],['346','Kälteanlagen','P'],['347','Spezialanlagen','P'],['348','Gebäudeautomation','P'],['349','Übriges','P'],['35','Sanitäranlagen','G'],['350','Übergangsposition','P'],['351','Allgemeine Sanitärapparate','P'],['351.0','Lieferung','S'],['351.1','Montage','S'],['352','Spezielle Sanitärapparate','P'],['352.0','Lieferung','S'],['352.1','Montage','S'],['353','Versorgungs- und Entsorgungsapparate','P'],['353.0','Wassernachbehandlung','S'],['353.1','Wassererwärmer','S'],['353.2','Abwasserhebeanlagen','S'],['353.3','Druckluftzeuger','S'],['353.6','Thermische Solaranlagen','S'],['354','Sanitärleitungen','P'],['354.1','Kaltwasserleitungen','S'],['354.2','Warmwasserleitungen','S'],['354.3','Drucklufttleitungen','S'],['354.4','Gasleitungen','S'],['354.5','Löschleitungen','S'],['354.6','Leitungen für thermische Solaranlagen','S'],['354.7','Schmutzwasserleitungen','S'],['354.8','Regenwasserleitungen','S'],['354.9','Grundleitungen','S'],['355','Dämmungen','P'],['356','Sanitärinstallationselemente','P'],['356.0','Lieferung','S'],['356.1','Montage','S'],['357','Löschanlagen','P'],['357.1','Sprinkleranlagen','S'],['357.2','Feuerlöschposten','S'],['358','Kücheneinrichtungen','P'],['359','Übriges','P'],['36','Transportanlagen, Lageranlagen','G'],['360','Übergangsposition','P'],['361','Aufzüge','P'],['362','Fahrtreppen, Fahrstei ge','P'],['364','Sonstige Förderanlagen','P'],['365','Hebeeinrichtungen','P'],['366','Parkieranlagen','P'],['369','Übriges','P'],['37','Ausbau 1','G'],['370','Übergangsposition','P'],['371','Gipserarbeiten','P'],['372','Metallbauarbeiten','P'],['373','Schreinerarbeiten','P'],['374','Innere Spezialverglasungen','P'],['375','Schliessanlagen','P'],['376','Innere Abschlüsse','P'],['377','Elementwände','P'],['378','Beschriftungen, Markierungen, Signaletik','P'],['379','Übriges','P'],['38','Ausbau 2','G'],['380','Übergangsposition','P'],['381','Bodenbeläge','P'],['382','Wandbeläge, Wandbekleidungen','P'],['383','Deckenbekleidungen','P'],['384','Hafnerarbeiten','P'],['385','Innere Oberflächenbehandlungen','P'],['386','Bautrocknung','P'],['387','Baureinigung','P'],['39','Honorare','G'],['390','Übergangsposition','P'],['391','Architekt','P'],['392','Bauingenieur','P'],['393','Elektroingenieur','P'],['394','HLK-Ingenieur','P'],['395','Sanitäringenieur','P'],['396','Landschaftsarchitekt','P'],['397','Spezialisten 1','P'],['397.0','Geometer','S'],['397.1','Geologe, Geotechniker','S'],['397.2','Innenarchitekt','S'],['397.3','Bauphysiker','S'],['397.4','Akustiker','S'],['397.5','Fachkoordinator','S'],['397.6','Gebäudeautomationsingenieur','S'],['397.7','Fassadeningenieur','S'],['398','Spezialisten 2','P'],['398.2','Bauökonom','S'],['398.3','Prüfingenieur','S'],['398.4','Umweltingenieur','S'],['398.5','Brandschutzingenieur','S'],['399','Übriges','P'],['4','Umgebung','H'],['40','Terraingestaltung','G'],['400','Übergangsposition','P'],['401','Erdbewegungen','P'],['401.0','Baustelleneinrichtung','S'],['401.1','Erdarbeiten','S'],['409','Übriges','P'],['41','Rohbau- und Ausbauarbeiten','G'],['410','Übergangsposition','P'],['411','Baumeisterarbeiten','P'],['411.0','Baustelleneinrichtung','S'],['411.1','Gerüste','S'],['411.2','Böschungs- und Uferverbaungen','S'],['411.3','Baumeisteraushub','S'],['411.4','Kanalisationen ausserhalb Gebäude','S'],['411.5','Beton- und Stahlbetonarbeiten','S'],['411.6','Maurerarbeiten','S'],['411.7','Instandsetzungsarbeiten','S'],['411.8','Witterungsbedingte Massnahmen','S'],['413','Übriger Rohbau 1','P'],['413.2','Montagebau in Beton, vorgefertigtem Mauerwerk','S'],['413.3','Montagebau in Stahl','S'],['413.4','Montagebau in Holz','S'],['413.5','Montagebau als Leichtkonstruktion','S'],['413.6','Natur- und Kunststeinarbeiten','S'],['414','Rohbau 2','P'],['414.1','Fenster, Aussentüren, Tore','S'],['414.2','Spenglerarbeiten','S'],['414.3','Blitzschutzanlagen','S'],['414.4','Bedachungsarbeiten','S'],['414.5','Spezielle Dichtungen und Dämmungen','S'],['414.6','Fassadenputze','S'],['414.7','Äussere Oberflächenbehandlungen','S'],['414.8','Äussere Abschlüsse, Sonnenschutzanlagen','S'],['414.9','Arealabschlüsse','S'],['415','Ausbau 1','P'],['416','Ausbau 2','P'],['419','Übriges','P'],['42','Gartenanlagen','G'],['420','Übergangsposition','P'],['421','Gärtnerarbeiten','P'],['422','Einfriedungen','P'],['423','Ausstattungen, Geräte','P'],['424','Spiel- und Sportplätze','P'],['425','Stützmauern','P'],['429','Übriges','P'],['44','Installationen','G'],['440','Übergangsposition','P'],['442','Elektroanlagen','P'],['443','HLK-Anlagen, Gebäudeautomation','P'],['444','Sanitäranlagen','P'],['446','Transportanlagen','P'],['449','Übriges','P'],['45','Leitungen innerhalb Grundstück','G'],['450','Übergangsposition','P'],['452','Kanalisationsleitungen','P'],['453','Elektroleitungen, Gebäudeautomation','P'],['454','Leitungen für HLK-Anlagen','P'],['455','Sanitärleitungen','P'],['456','Nebenarbeiten','P'],['459','Übriges','P'],['46','Trassenbauten','G'],['460','Übergangsposition','P'],['461','Erd- und Unterbau','P'],['463','Oberbau','P'],['464','Entwässerung','P'],['465','Werkleitungen und Kanalisationen','P'],['468','Ausbau','P'],['47','Kunstbauten','G'],['470','Übergangsposition','P'],['471','Baugrube','P'],['472','Tragkonstruktionen','P'],['473','Oberbau','P'],['474','Entwässerung','P'],['475','Werkleitungen und Kanalisationen','P'],['477','Transportanlagen','P'],['478','Ausbau','P'],['48','Untertagbauten','G'],['480','Übergangsposition','P'],['481','Vortrieb','P'],['482','Auskleidungen, Gewölbe','P'],['483','Oberbau','P'],['484','Entwässerung und Wasserversorgung','P'],['485','Werkleitungen und Kanalisationen','P'],['487','Transportanlagen','P'],['488','Ausbau','P'],['49','Honorare','G'],['490','Übergangsposition','P'],['491','Architekt','P'],['492','Bauingenieur','P'],['493','Elektroingenieur','P'],['494','HLK-Ingenieur','P'],['495','Sanitäringenieur','P'],['496','Landschaftsarchitekt','P'],['497','Spezialisten 1','P'],['497.1','Geologie, Geotechniker','S'],['497.2','Innenarchitekt','S'],['497.3','Bauphysiker','S'],['497.4','Akustiker','S'],['497.5','Fachkoordinator','S'],['498','Spezialisten 2','P'],['498.2','Bauökonom','S'],['498.4','Umweltingenieur','S'],['499','Übriges','P'],['5','Baunebenkosten','H'],['50','Wettbewerbskosten','G'],['500','Übergangsposition','P'],['501','Wettbewerbe','P'],['509','Übriges','P'],['51','Bewilligungen, Gebühren','G'],['510','Übergangsposition','P'],['511','Bewilligungen, Gebühren','P'],['512','Anschlussgebühren','P'],['512.0','Kanalisation','S'],['512.1','Elektrizität','S'],['512.2','Kommunikation','S'],['512.3','Gas','S'],['512.4','Wasser','S'],['512.5','Fernheizung','S'],['512.6','Radio, Fernsehen','S'],['519','Übriges','P'],['52','Dokumentation und Präsentation','G'],['520','Übergangsposition','P'],['521','Muster, Materialprüfungen','P'],['521.0','Muster','S'],['521.1','Materialprüfungen','S'],['522','Modelle','P'],['523','Fotos','P'],['524','Vervielfältigungen, Plandokumente','P'],['525','Dokumentation','P'],['529','Übriges','P'],['53','Versicherungen','G'],['530','Übergangsposition','P'],['531','Bauzeitversicherungen','P'],['532','Spezialversicherungen','P'],['533','Selbstbehalt in Schadenfällen während der Bauzeit','P'],['539','Übriges','P'],['54','Finanzierung ab Baubeginn','G'],['540','Übergangsposition','P'],['541','Errichten von Hypotheken auf','P'],['543','Baukreditzinsen, Bankspesen','P'],['544','Baurechtszinsen','P'],['545','Eigenkapitalzinsen','P'],['546','Liegenschaftssteuer während der Bauzeit','P'],['548','Rückvergütungen','P'],['549','Übriges','P'],['55','Bauherrenleistungen','G'],['550','Übergangsposition','P'],['557','Betriebsplanung','P'],['558','Projektleitung, Projektbegleitung','P'],['559','Übriges','P'],['56','Übrige Baunebenkosten','G'],['560','Übergangsposition','P'],['561','Bewachung durch Dritte','P'],['562','Entschädigungen, Nutzerkosten, Ersatzabgaben','P'],['562.1','Nachbar- und Mieterentschädigungen','S'],['562.2','Einkauf Schutzraum','S'],['562.3','Ersatzabgabe Parkplätze','S'],['562.9','Übriges','S'],['563','Miete von fremdem Grund','P'],['564','Gutachten','P'],['565','Reisespesen','P'],['566','Grundsteinlegung, Aufrichte, Einweihung','P'],['567','Anwaltskosten, Gerichtskosten','P'],['568','Baureklame','P'],['569','Übriges','P'],['57','Mehrwertsteuer (MWST)','G'],['570','Übergangsposition (MWST)','P'],['571','Grundstück (MWST)','P'],['572','Vorbereitungsarbeiten (MWST)','P'],['573','Gebäude (MWST)','P'],['574','Betriebseinrichtungen (MWST)','P'],['575','Umgebung (MWST)','P'],['576','Baunebenkosten (MWST)','P'],['579','Ausstattung (MWST)','P'],['58','Rückstellungen und Reserven','G'],['580','Übergangsposition','P'],['581','Rückstellungen für zu erwartende Kosten','P'],['582','Rückstellungen für Teuerung','P'],['583','Reserven für Unvorhergesehenes','P'],['589','Übriges','P'],['59','Übergangskonten für Honorare','G'],['590','Übergangsposition','P'],['598','Spezialisten','P'],['598.0','Bauherrenberater','S'],['598.1','FM-Berater','S'],['598.6','Verkaufsaufwendungen','S'],['599','Übriges','P'],['6','Reserve','H'],['7','Reserve','H'],['8','Reserve','H'],['9','Ausstattung','H'],['90','Möbel','G'],['900','Übergangsposition','P'],['902','Garderobeneinrichtungen, Gestelle und dgl.','P'],['908','Sporteinrichtungen','P'],['909','Übriges','P'],['91','Beleuchtungskörper','G'],['910','Übergangsposition','P'],['919','Übriges','P'],['92','Textilien','G'],['920','Übergangsposition','P'],['921','Vorhänge und Innendekorationsarbeiten','P'],['929','Übriges','P'],['93','Geräte, Apparate','G'],['930','Übergangsposition','P'],['939','Übriges','P'],['94','Kleininventar','G'],['940','Übergangsposition','P'],['949','Übriges','P'],['96','Transportmittel','G'],['960','Übergangsposition','P'],['969','Übriges','P'],['97','Verbrauchsmaterial','G'],['970','Übergangsposition','P'],['979','Übriges','P'],['98','Kunst am Bau','G'],['980','Übergangsposition','P'],['989','Übriges','P'],['99','Honorare','G'],['990','Übergangsposition','P'],['991','Architekt','P'],['992','Bauingenieur','P'],['993','Elektroingenieur','P'],['994','HLK-Ingenieur','P'],['995','Sanitäringenieur','P'],['996','Landschaftsarchitekt','P'],['997','Spezialisten 1','P'],['997.0','Geometer','S'],['997.2','Innenarchitekt','S'],['997.3','Bauphysiker','S'],['997.4','Akustiker','S'],['998','Spezialisten 2','P'],['998.2','Bauökonom','S'],['999','Übriges','P']];
 // BKP_CRB2017: [Nummer, Bezeichnung, Ebene] – Ebene: H=Hauptgruppe, G=Gruppe, P=Position, S=Sub-Position.
@@ -4665,15 +4751,16 @@ let _sharpTimer=null;
 const MAX_PLAN_CANVAS_DIM=10000;
 
 /* ---------- IndexedDB ---------- */
-const STORES=['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','app','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','syncHistory','schedules','costplans','trash'];
+const STORES=['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','app','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','syncHistory','schedules','costplans','todos','trash'];
 // Welche Stores werden in die Cloud gespiegelt (alle ausser 'app' = nur lokale Einstellungen, 'syncHistory' = rein lokales Sync-Protokoll der Desktop-App)
-const SYNC_STORES=['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','schedules','costplans','trash'];
+const SYNC_STORES=['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','schedules','costplans','todos','trash'];
 function openDB(){return new Promise((res,rej)=>{
   // Version 12: neuer rein lokaler Store 'syncHistory' (Offline-Synchronisierungs-Verlauf, Desktop-App - Offline-Dokumentenspeicher)
   // Version 13: neuer Store 'schedules' (Modul Terminplan, Cloud-Tabelle 'schedules')
   // Version 14: neuer Store 'trash' (Papierkorb für alle Löschungen, Cloud-Tabelle 'trash')
   // Version 15: neuer Store 'costplans' (Modul Kostenplanung, Cloud-Tabelle 'costplans')
-  const r=indexedDB.open('bauview2',15);
+  // Version 16: neuer Store 'todos' (interne Pendenzenliste, büroweit, Cloud-Tabelle 'todos')
+  const r=indexedDB.open('bauview2',16);
   let settled=false;
   const timeout=setTimeout(()=>{
     if(settled)return;
@@ -4737,7 +4824,7 @@ function _isTombstoned(s,id){ try{ const t=JSON.parse(localStorage.getItem('bauv
 // ---------- Papierkorb: jede Löschung wird vorher gesichert (30 Tage wiederherstellbar) ----------
 const TRASH_EXCLUDE=['trash','syncHistory','app'];
 const TRASH_DAYS=30;
-const TRASH_LABELS={projects:'Projekt',plans:'Plan',defects:'Mangel',contacts:'Unternehmer',protocols:'Protokoll',acceptances:'Abnahme',checklists:'Prüfplan',workorders:'Regieauftrag',journal:'Baujournal',notes:'Aktennotiz',users:'Benutzer',files:'Datei',honorars:'Honorarofferte',baubeschriebe:'Baubeschrieb',takeoffs:'Ausmass',bkpOverrides:'BKP-Anpassung',contactsDirectory:'Firmenverzeichnis',orgSettings:'Einstellung',categories:'Kategorien',portalTokens:'Portal-Zugang',schedules:'Terminplan',costplans:'Kostenplan'};
+const TRASH_LABELS={projects:'Projekt',plans:'Plan',defects:'Mangel',contacts:'Unternehmer',protocols:'Protokoll',acceptances:'Abnahme',checklists:'Prüfplan',workorders:'Regieauftrag',journal:'Baujournal',notes:'Aktennotiz',users:'Benutzer',files:'Datei',honorars:'Honorarofferte',baubeschriebe:'Baubeschrieb',takeoffs:'Ausmass',bkpOverrides:'BKP-Anpassung',contactsDirectory:'Firmenverzeichnis',orgSettings:'Einstellung',categories:'Kategorien',portalTokens:'Portal-Zugang',schedules:'Terminplan',costplans:'Kostenplan',todos:'Pendenz'};
 let _trashBatch=null,_trashBatchT=null,_trashBatchItems=[],_trashRestoring=false,_trashQuiet=0;
 function _trashLabel(s,r){
   const t=v=>v==null?'':String(v).trim();
@@ -4781,6 +4868,7 @@ async function _trashRestore(entries){
       try{ await del('trash',e.id); }catch(_){}
     }
   }finally{ _trashRestoring=false; }
+  try{ if(typeof _pdOnRemote==='function') _pdOnRemote(); }catch(_){} // Pendenzen-Liste/Zähler nachführen
   try{ if(typeof renderRail==='function') await renderRail(); if(state.module&&typeof navigate==='function') await navigate(state.module); }catch(_){}
   return n;
 }
@@ -11154,7 +11242,8 @@ const UI_ICONS={
   trash:'M4 7h16M9 7V4.5h6V7M6 7l1 13h10l1-13',
   settings:'M12 9a3 3 0 100 6 3 3 0 000-6zM12 2.5v3M12 18.5v3M5.3 5.3l2.1 2.1M16.6 16.6l2.1 2.1M2.5 12h3M18.5 12h3M5.3 18.7l2.1-2.1M16.6 7.4l2.1-2.1',
   home:'M3 11.5L12 4l9 7.5M5.5 10v10h13V10',
-  building:'M4 21V8l8-5 8 5v13M9 21v-6h6v6'
+  building:'M4 21V8l8-5 8 5v13M9 21v-6h6v6',
+  todo:'M12 3.5a8.5 8.5 0 100 17 8.5 8.5 0 000-17zM8 12.2l2.8 2.8L16.2 9.5'
 };
 function _uiIcon(id){
   const d=UI_ICONS[id]||'M5 5h14v14H5z';
@@ -11162,8 +11251,8 @@ function _uiIcon(id){
 }
 // Emoji-Knöpfe der Kopfleiste durch ruhige Linien-Symbole ersetzen (einmalig)
 function _uiTopbarIcons(){
-  [['topbarHomeBtn','home'],['dirOverlayBtn','building'],['topbarSettingsBtn','settings']].forEach(([id,ic])=>{
-    const b=document.getElementById(id); if(b&&!b.querySelector('.ui-ic')) b.innerHTML=_uiIcon(ic);
+  [['topbarHomeBtn','home'],['todoOverlayBtn','todo'],['dirOverlayBtn','building'],['topbarSettingsBtn','settings']].forEach(([id,ic])=>{
+    const b=document.getElementById(id); if(b&&!b.querySelector('.ui-ic')){ const bd=b.querySelector('.tb-badge'); b.innerHTML=_uiIcon(ic); if(bd)b.appendChild(bd); }
   });
 }
 // Reiter-Leiste (Layout „Reiter oben"): spiegelt die Knöpfe der Seitenleiste
@@ -22502,6 +22591,7 @@ function _startPeriodicSyncFallback(){
 let _remoteTimer=null;
 function _onRemoteChange(table){
   renderSyncPill('synced');
+  if(table==='todos'){ _pdOnRemote(); return; } // Pendenzen: büroweit, eigene Ebene
   // sanftes, gebündeltes Neu-Zeichnen (max. alle 400ms) → spart Rechenzeit
   clearTimeout(_remoteTimer);
   _remoteTimer=setTimeout(async()=>{
@@ -22628,6 +22718,9 @@ async function startApp(){
   _initOfflineToggle();
   const dirBtn=document.getElementById('dirOverlayBtn');
   if(dirBtn)dirBtn.onclick=()=>openContactsDirectoryOverlay();
+  const todoBtn=document.getElementById('todoOverlayBtn');
+  if(todoBtn)todoBtn.onclick=()=>openPendenzen();
+  _pdBadge();
   const setBtn=document.getElementById('topbarSettingsBtn');
   if(setBtn)setBtn.onclick=async()=>{ document.getElementById('startScreen')?.remove(); await navigate('settings'); };
   const homeBtn=document.getElementById('topbarHomeBtn');
@@ -22825,6 +22918,11 @@ async function renderStartScreen(){
           <span><span class="start-dir-link-title">Firmenverzeichnis</span><span class="start-dir-link-sub">Projektübergreifend erfasste Unternehmer öffnen</span></span>
           <span class="start-dir-link-arrow">›</span>
         </button>
+        <button class="start-dir-link" id="startTodoOpenBtn">
+          <span class="start-dir-link-ic">☑</span>
+          <span><span class="start-dir-link-title">Pendenzen</span><span class="start-dir-link-sub" id="startTodoSub">Interne Aufgaben erfassen und Mitarbeitern zuweisen</span></span>
+          <span class="start-dir-link-arrow">›</span>
+        </button>
         <button class="start-dir-link" id="startToolsOpenBtn">
           <span class="start-dir-link-ic">🧰</span>
           <span><span class="start-dir-link-title">Werkzeuge</span><span class="start-dir-link-sub">Baucockpit, PlanDigitalizer${(window.electronAPI&&window.electronAPI.isElectron)?', SIA-Katalog':''} – eigenständig, ohne Projektbezug</span></span>
@@ -22845,6 +22943,248 @@ async function renderStartScreen(){
   document.getElementById('startNewProj').onclick=()=>{ ov.remove(); if(psWrap)psWrap.style.display=''; openProjectEditor(); };
   document.getElementById('startDirOpenBtn').onclick=()=>openContactsDirectoryOverlay();
   document.getElementById('startToolsOpenBtn').onclick=()=>openWerkzeugAuswahl();
+  document.getElementById('startTodoOpenBtn').onclick=()=>openPendenzen();
+  _pdBadge();
+}
+
+/* ============================================================
+   PENDENZEN (intern, büroweit) – Aufgabenliste ähnlich MS To-Do
+   Store 'todos' (Cloud-Tabelle 'todos', SQL: supabase/pendenzen.sql).
+   Ein Datensatz je Pendenz:
+   {id,title,note,assignees:[userId],projectId|null,due:'JJJJ-MM-TT',important,done,doneAt,doneBy,
+    steps:[{id,text,done}],createdAt,createdBy,createdById,updatedAt}
+   Geöffnet als Vollbild-Ebene (Kopfzeile ☑ oder Startbildschirm), unabhängig vom Projekt.
+   ============================================================ */
+const _pd={view:'mine',sel:null,showDone:false,q:'',rid:0,pending:false,refocus:null};
+const _PD_VIEWS=[
+  {id:'mine',l:'Mir zugewiesen',ic:'👤'},
+  {id:'important',l:'Wichtig',ic:'★'},
+  {id:'planned',l:'Geplant',ic:'📅'},
+  {id:'all',l:'Alle Pendenzen',ic:'☰'},
+  {id:'none',l:'Nicht zugewiesen',ic:'○'}
+];
+function _pdIso(d){return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0');}
+function _pdDay(n){const d=new Date();d.setDate(d.getDate()+(n||0));return _pdIso(d);}
+function _pdFmt(s){const p=String(s||'').split('-');return p.length===3?p[2]+'.'+p[1]+'.'+p[0]:s;}
+function _pdDueInfo(due){
+  if(!due)return null;
+  const t=_pdDay(0);
+  if(due<t)return {txt:'Überfällig · '+_pdFmt(due),cls:'late'};
+  if(due===t)return {txt:'Heute',cls:'today'};
+  if(due===_pdDay(1))return {txt:'Morgen',cls:''};
+  return {txt:_pdFmt(due),cls:''};
+}
+function _pdMine(t){return !!(CURRENT_USER&&CURRENT_USER.id&&Array.isArray(t.assignees)&&t.assignees.includes(CURRENT_USER.id));}
+function _pdFilter(view,t){
+  if(view==='mine')return _pdMine(t);
+  if(view==='important')return !!t.important;
+  if(view==='planned')return !!t.due;
+  if(view==='none')return !(t.assignees&&t.assignees.length);
+  if(view.startsWith('u:'))return (t.assignees||[]).includes(view.slice(2));
+  if(view.startsWith('p:'))return t.projectId===view.slice(2);
+  return true;
+}
+function _pdSort(a,b){
+  const dA=a.due||'9999-99-99',dB=b.due||'9999-99-99';
+  if(dA!==dB)return dA.localeCompare(dB);
+  return (b.createdAt||'').localeCompare(a.createdAt||'');
+}
+async function _pdData(){
+  let todos=[],users=[],projects=[];
+  try{todos=await all('todos');}catch(e){}
+  try{users=await all('users');}catch(e){}
+  try{projects=await all('projects');}catch(e){}
+  users=users.filter(u=>u&&u.name).sort((a,b)=>a.name.localeCompare(b.name));
+  projects=projects.filter(p=>p&&p.id).sort((a,b)=>String(a.number||a.name||'').localeCompare(String(b.number||b.name||''),undefined,{numeric:true}));
+  return {todos,users,projects};
+}
+// Zähler „offen für mich“ an der Kopfzeilen-Schaltfläche
+async function _pdBadge(){
+  const b=document.getElementById('todoOverlayBtn'); if(!b)return;
+  let n=0; try{ n=(await all('todos')).filter(t=>!t.done&&_pdMine(t)).length; }catch(e){}
+  let s=b.querySelector('.tb-badge'); if(!s){ s=document.createElement('span'); s.className='tb-badge'; b.appendChild(s); }
+  s.textContent=n>99?'99+':String(n); s.hidden=!n;
+  const st=document.getElementById('startTodoSub'); if(st) st.textContent=n?(n===1?'1 offene Pendenz für dich':n+' offene Pendenzen für dich'):'Interne Aufgaben erfassen und Mitarbeitern zuweisen';
+}
+async function openPendenzen(view){
+  if(view)_pd.view=view;
+  // Tasten auf Dokumentebene: Escape wirkt auch, wenn der Fokus (noch) ausserhalb der Ebene liegt
+  if(!window._pdKeyOn){ window._pdKeyOn=true;
+    document.addEventListener('keydown',e=>{ if(document.getElementById('pdOverlay')&&!document.querySelector('#modalRoot .modal')) _pdKey(e); }); }
+  let ov=document.getElementById('pdOverlay');
+  if(!ov){
+    ov=document.createElement('div'); ov.id='pdOverlay'; ov.className='cdb-overlay pd-overlay';
+    document.body.appendChild(ov);
+    ov.addEventListener('click',_pdClick);
+    ov.addEventListener('change',_pdChange);
+    ov.addEventListener('input',e=>{ if(e.target.id==='pdSearch'){ _pd.q=e.target.value; _pd.refocus='search'; _pdRender(); } });
+    ov.addEventListener('focusout',()=>{ if(_pd.pending){ _pd.pending=false; setTimeout(()=>_pdRender(),0); } });
+  }
+  await _pdRender();
+}
+function _pdClose(){ document.getElementById('pdOverlay')?.remove(); _pd.sel=null; _pdBadge(); }
+// Fremdänderung (Live-Sync): nicht mitten in einer Eingabe neu aufbauen, sondern danach
+function _pdOnRemote(){
+  _pdBadge();
+  if(!document.getElementById('pdOverlay'))return;
+  const a=document.activeElement;
+  if(a&&a.closest&&a.closest('#pdOverlay')&&/^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName)&&a.id!=='pdSearch'){ _pd.pending=true; return; }
+  _pdRender();
+}
+async function _pdRender(){
+  const ov=document.getElementById('pdOverlay'); if(!ov)return;
+  const my=++_pd.rid;
+  const {todos,users,projects}=await _pdData();
+  if(my!==_pd.rid||!document.getElementById('pdOverlay'))return;
+  const uById=id=>users.find(u=>u.id===id);
+  const projName=id=>{const p=projects.find(x=>x.id===id);return p?[p.number,p.name].filter(Boolean).join(' '):'';};
+  const open=todos.filter(t=>!t.done);
+  const cnt=v=>open.filter(t=>_pdFilter(v,t)).length;
+  // Ansicht gültig halten (Benutzer/Projekt evtl. gelöscht)
+  if(_pd.view.startsWith('u:')&&!uById(_pd.view.slice(2)))_pd.view='all';
+  if(_pd.view.startsWith('p:')&&!projects.some(p=>p.id===_pd.view.slice(2)))_pd.view='all';
+  const vDef=_PD_VIEWS.find(v=>v.id===_pd.view);
+  const title=vDef?vDef.l:_pd.view.startsWith('u:')?(uById(_pd.view.slice(2))||{}).name:projName(_pd.view.slice(2));
+  const q=_pd.q.trim().toLowerCase();
+  const list=todos.filter(t=>_pdFilter(_pd.view,t)&&(!q||[t.title,t.note,(t.steps||[]).map(s=>s.text).join(' ')].join(' ').toLowerCase().includes(q)));
+  const openL=list.filter(t=>!t.done).sort(_pdSort);
+  const doneL=list.filter(t=>t.done).sort((a,b)=>(b.doneAt||'').localeCompare(a.doneAt||''));
+  const sel=_pd.sel?todos.find(t=>t.id===_pd.sel):null; if(!sel)_pd.sel=null;
+  const projWithTodos=projects.filter(p=>open.some(t=>t.projectId===p.id));
+  const nav=(id,ic,l,n)=>`<button class="pd-nav ${_pd.view===id?'on':''}" data-view="${esc(id)}"><span class="ic">${ic}</span><span class="l">${esc(l)}</span>${n?`<span class="n">${n}</span>`:''}</button>`;
+  const avatars=t=>{const a=(t.assignees||[]).map(uById).filter(Boolean);
+    return a.slice(0,3).map(u=>`<span class="pd-av" title="${esc(u.name)}">${u.avatar?`<img src="${esc(u.avatar)}" alt="">`:esc(initials(u.name))}</span>`).join('')+(a.length>3?`<span class="pd-av">+${a.length-3}</span>`:'');};
+  const row=t=>{
+    const d=_pdDueInfo(t.due), st=t.steps||[], meta=[];
+    if(t.projectId&&!_pd.view.startsWith('p:')){const pn=projName(t.projectId); if(pn)meta.push(`<span>📁 ${esc(pn)}</span>`);}
+    if(d&&!t.done)meta.push(`<span class="${d.cls}">📅 ${esc(d.txt)}</span>`);
+    if(st.length)meta.push(`<span>${st.filter(s=>s.done).length}/${st.length} Schritte</span>`);
+    if(t.note)meta.push('<span title="Notiz">📝</span>');
+    if(t.done&&t.doneAt)meta.push(`<span>Erledigt ${esc(fmtDate(t.doneAt))}${t.doneBy?' · '+esc(t.doneBy):''}</span>`);
+    return `<div class="pd-row ${t.done?'done':''} ${sel&&sel.id===t.id?'sel':''}" data-id="${esc(t.id)}">
+      <button class="pd-chk" data-chk="${esc(t.id)}" title="${t.done?'Wieder öffnen':'Erledigt'}">${t.done?'✓':''}</button>
+      <div class="pd-mid"><div class="pd-title">${esc(t.title||'(ohne Titel)')}</div>${meta.length?`<div class="pd-meta">${meta.join('')}</div>`:''}</div>
+      <div class="pd-avs">${avatars(t)}</div>
+      <button class="pd-star ${t.important?'on':''}" data-star="${esc(t.id)}" title="Wichtig">${t.important?'★':'☆'}</button>
+    </div>`;
+  };
+  let detail='';
+  if(sel){
+    const st=sel.steps||[];
+    detail=`<aside class="pd-detail">
+      <div class="pd-d-top"><button class="btn btn-ghost btn-sm" id="pdDClose">‹ Zurück</button></div>
+      <div class="pd-d-head">
+        <button class="pd-chk ${sel.done?'on':''}" data-chk="${esc(sel.id)}" title="${sel.done?'Wieder öffnen':'Erledigt'}">${sel.done?'✓':''}</button>
+        <textarea id="pdTitle" class="pd-d-title" rows="2" placeholder="Titel">${esc(sel.title||'')}</textarea>
+        <button class="pd-star ${sel.important?'on':''}" data-star="${esc(sel.id)}" title="Wichtig">${sel.important?'★':'☆'}</button>
+      </div>
+      <div class="pd-box">
+        ${st.map(s=>`<div class="pd-step ${s.done?'done':''}">
+          <button class="pd-chk sm ${s.done?'on':''}" data-stepchk="${esc(s.id)}">${s.done?'✓':''}</button>
+          <input data-steptxt="${esc(s.id)}" value="${esc(s.text)}">
+          <button class="pd-x" data-stepdel="${esc(s.id)}" title="Schritt löschen">×</button></div>`).join('')}
+        <input id="pdNewStep" class="pd-newstep" placeholder="＋ Schritt hinzufügen">
+      </div>
+      <div class="pd-box"><div class="pd-lbl">Zugewiesen an</div>
+        <div class="pd-chips">${users.length?users.map(u=>`<button class="pd-chip ${(sel.assignees||[]).includes(u.id)?'on':''}" data-asg="${esc(u.id)}">${esc(u.name)}</button>`).join(''):'<span class="pd-hint">Noch keine Benutzer erfasst.</span>'}</div></div>
+      <div class="pd-box"><div class="pd-lbl">Fällig</div>
+        <div class="pd-due"><input type="date" id="pdDue" value="${esc(sel.due||'')}">
+          <button class="pd-chip" data-due="${_pdDay(0)}">Heute</button><button class="pd-chip" data-due="${_pdDay(1)}">Morgen</button><button class="pd-chip" data-due="${_pdDay(7)}">In 1 Woche</button>${sel.due?'<button class="pd-chip" data-due="">Kein Datum</button>':''}</div></div>
+      <div class="pd-box"><div class="pd-lbl">Projekt</div>
+        <select id="pdProj"><option value="">– kein Projekt (intern) –</option>${projects.map(p=>`<option value="${esc(p.id)}" ${sel.projectId===p.id?'selected':''}>${esc([p.number,p.name].filter(Boolean).join(' ')||'Ohne Namen')}</option>`).join('')}</select></div>
+      <div class="pd-box"><div class="pd-lbl">Notiz</div><textarea id="pdNote" rows="5" placeholder="Notiz hinzufügen">${esc(sel.note||'')}</textarea></div>
+      <div class="pd-d-foot"><span>Erstellt ${esc(fmtDate(sel.createdAt))}${sel.createdBy?' von '+esc(sel.createdBy):''}</span>
+        <button class="btn btn-ghost btn-sm" id="pdDel">🗑 Löschen</button></div>
+    </aside>`;
+  }
+  ov.innerHTML=`
+    <div class="cdb-overlay-head pd-head">
+      <button class="btn btn-ghost btn-sm" id="pdCloseBtn">‹ Schliessen</button>
+      <strong>Pendenzen</strong><span class="pd-sub">intern · büroweit</span>
+    </div>
+    <div class="pd-wrap">
+      <nav class="pd-side">
+        ${_PD_VIEWS.map(v=>nav(v.id,v.ic,v.l,cnt(v.id))).join('')}
+        <h4>Mitarbeiter</h4>
+        ${users.map(u=>nav('u:'+u.id,`<span class="pd-av sm">${esc(initials(u.name))}</span>`,u.name,cnt('u:'+u.id))).join('')||'<div class="pd-hint">Keine Benutzer</div>'}
+        ${projWithTodos.length?`<h4>Projekte</h4>${projWithTodos.map(p=>nav('p:'+p.id,'📁',[p.number,p.name].filter(Boolean).join(' ')||'Ohne Namen',cnt('p:'+p.id))).join('')}`:''}
+      </nav>
+      <section class="pd-col">
+        <div class="pd-list-head"><h2>${esc(title||'Pendenzen')}</h2>
+          <input id="pdSearch" class="pd-search" type="search" placeholder="Suchen…" value="${esc(_pd.q)}"></div>
+        <div class="pd-add"><span>＋</span><input id="pdAdd" placeholder="Pendenz hinzufügen – Enter zum Speichern" maxlength="300"></div>
+        <div class="pd-list">
+          ${openL.map(row).join('')||`<div class="pd-empty">${q?'Nichts gefunden.':'Keine offenen Pendenzen. 🎉'}</div>`}
+          ${doneL.length?`<button class="pd-done-toggle" id="pdDoneToggle">${_pd.showDone?'▾':'▸'} Erledigt (${doneL.length})</button>${_pd.showDone?doneL.map(row).join(''):''}`:''}
+        </div>
+      </section>
+      ${detail}
+    </div>`;
+  const rf=_pd.refocus; _pd.refocus=null;
+  if(rf==='add'){ document.getElementById('pdAdd')?.focus(); }
+  else if(rf==='search'){ const s=document.getElementById('pdSearch'); if(s){ s.focus(); s.setSelectionRange(s.value.length,s.value.length); } }
+  else if(rf==='step'){ document.getElementById('pdNewStep')?.focus(); }
+}
+async function _pdSave(id,fn,opt){
+  const t=await get('todos',id); if(!t)return;
+  fn(t); t.updatedAt=nowISO();
+  try{ await put('todos',t); }catch(e){ toast('Speichern fehlgeschlagen: '+e.message,false,true); }
+  if(!(opt&&opt.quiet)) await _pdRender();
+  _pdBadge();
+}
+async function _pdAdd(title){
+  title=String(title||'').trim(); if(!title)return;
+  const v=_pd.view, me=CURRENT_USER&&CURRENT_USER.id;
+  const t={id:uid(),title,note:'',assignees:[],projectId:null,due:'',important:false,done:false,steps:[],
+    createdAt:nowISO(),createdBy:(CURRENT_USER&&CURRENT_USER.name)||'',createdById:me||'',updatedAt:nowISO()};
+  if(v==='mine'&&me)t.assignees=[me];
+  if(v.startsWith('u:'))t.assignees=[v.slice(2)];
+  if(v.startsWith('p:'))t.projectId=v.slice(2);
+  if(v==='important')t.important=true;
+  if(v==='planned')t.due=_pdDay(0);
+  try{ await put('todos',t); }catch(e){ toast('Speichern fehlgeschlagen: '+e.message,false,true); return; }
+  _pd.refocus='add'; await _pdRender(); _pdBadge();
+}
+async function _pdClick(e){
+  const el=e.target.closest('button,[data-id]'); if(!el)return;
+  const ds=el.dataset;
+  if(el.id==='pdCloseBtn')return _pdClose();
+  if(el.id==='pdDClose'){ _pd.sel=null; return _pdRender(); }
+  if(el.id==='pdDoneToggle'){ _pd.showDone=!_pd.showDone; return _pdRender(); }
+  if(ds.view){ _pd.view=ds.view; _pd.sel=null; return _pdRender(); }
+  if(ds.chk){ e.stopPropagation();
+    return _pdSave(ds.chk,t=>{ t.done=!t.done; t.doneAt=t.done?nowISO():''; t.doneBy=t.done?((CURRENT_USER&&CURRENT_USER.name)||''):''; }); }
+  if(ds.star){ e.stopPropagation(); return _pdSave(ds.star,t=>{ t.important=!t.important; }); }
+  if(ds.asg&&_pd.sel){ const u=ds.asg; return _pdSave(_pd.sel,t=>{ const a=new Set(t.assignees||[]); a.has(u)?a.delete(u):a.add(u); t.assignees=[...a]; }); }
+  if(ds.due!==undefined&&_pd.sel){ const d=ds.due; return _pdSave(_pd.sel,t=>{ t.due=d; }); }
+  if(ds.stepchk&&_pd.sel){ const s=ds.stepchk; return _pdSave(_pd.sel,t=>{ (t.steps||[]).forEach(x=>{ if(x.id===s)x.done=!x.done; }); }); }
+  if(ds.stepdel&&_pd.sel){ const s=ds.stepdel; return _pdSave(_pd.sel,t=>{ t.steps=(t.steps||[]).filter(x=>x.id!==s); }); }
+  if(el.id==='pdDel'&&_pd.sel){
+    const t=await get('todos',_pd.sel); if(!t)return;
+    const ok=await confirmDelete('todos',t.id,t.title||'Pendenz',null);
+    if(ok){ _pd.sel=null; await _pdRender(); _pdBadge(); }
+    return;
+  }
+  if(ds.id&&el.classList.contains('pd-row')){ _pd.sel=ds.id; return _pdRender(); }
+}
+function _pdKey(e){
+  const id=e.target.id;
+  if(e.key==='Escape'){ try{ document.activeElement&&document.activeElement.blur(); }catch(_){}
+    if(_pd.sel){ _pd.sel=null; _pdRender(); } else _pdClose(); return; }
+  if(e.key!=='Enter'||e.isComposing)return;
+  if(id==='pdAdd'){ e.preventDefault(); const v=e.target.value; e.target.value=''; _pdAdd(v); }
+  else if(id==='pdNewStep'&&_pd.sel){ e.preventDefault(); const v=e.target.value.trim(); if(!v)return; e.target.value='';
+    _pd.refocus='step'; _pdSave(_pd.sel,t=>{ t.steps=(t.steps||[]).concat([{id:uid(),text:v,done:false}]); }); }
+  else if(id==='pdTitle'||e.target.dataset.steptxt){ e.preventDefault(); e.target.blur(); }
+}
+function _pdChange(e){
+  const el=e.target, id=el.id; if(!_pd.sel)return;
+  if(id==='pdTitle'){ const v=el.value.trim(); if(!v){ toast('Titel darf nicht leer sein'); _pdRender(); return; } _pdSave(_pd.sel,t=>{ t.title=v; }); }
+  else if(id==='pdNote') _pdSave(_pd.sel,t=>{ t.note=el.value; },{quiet:true});
+  else if(id==='pdDue') _pdSave(_pd.sel,t=>{ t.due=el.value||''; });
+  else if(id==='pdProj') _pdSave(_pd.sel,t=>{ t.projectId=el.value||null; });
+  else if(el.dataset.steptxt){ const s=el.dataset.steptxt, v=el.value.trim();
+    _pdSave(_pd.sel,t=>{ t.steps=(t.steps||[]).map(x=>x.id===s?{...x,text:v}:x).filter(x=>x.text); },{quiet:!!v}); }
 }
 
 /* ---------- Werkzeuge („Tool im Tool“, siehe docs/konzept-werkzeuge.md) ----------
