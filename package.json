@@ -1,6 +1,6 @@
 {
   "name": "bauview-desktop",
-  "version": "1.23.0",
+  "version": "1.23.1",
   "description": "Bauorbit – Bau-Management-Werkzeug (Desktop-Version)",
   "main": "src/main.js",
   "author": "Serdar Yavuz",
@@ -51,7 +51,7 @@
     "publish": {
       "provider": "github",
       "owner": "Bauview",
-      "repo": "bauview-desktop-releases",
+      "repo": "Bauorbit-desktop-releases",
       "releaseType": "release"
     }
   }
