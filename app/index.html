@@ -984,6 +984,11 @@ main.stage{flex:1;display:flex;overflow:hidden;position:relative}
 .dictate-btn.active{background:var(--brand-red);border-color:var(--brand-red);color:#fff;animation:dictpulse 1.1s infinite}
 @keyframes dictpulse{0%,100%{opacity:1}50%{opacity:.55}}
 .dictate-lang{border:1px solid var(--line);border-radius:6px;font-size:10.5px;padding:1px 3px;background:var(--paper-2);color:var(--steel)}
+/* Sprache → Mangel: erkannte Felder kurz hervorheben, Rückgängig-Link/-Knopf */
+.bv-autofill{animation:bvAutofill 2.5s ease-out}
+@keyframes bvAutofill{0%,40%{background:#fff3b0;box-shadow:0 0 0 2px #f2c94c}100%{background:inherit;box-shadow:none}}
+.dp-undo{font-size:11.5px;font-weight:400;color:var(--steel);text-decoration:underline;cursor:pointer}
+.toast-undo{background:rgba(255,255,255,.2);border:1px solid rgba(255,255,255,.6);color:#fff;border-radius:6px;padding:2px 9px;font-size:12.5px;font-weight:600;cursor:pointer}
 .doc-list{display:flex;flex-direction:column;gap:5px;margin-top:6px}
 .doc-chip{background:var(--paper-2);border:1px solid var(--line);border-radius:6px;padding:6px 10px;font-size:12.5px;cursor:pointer;color:var(--ink-2)}
 .doc-chip:hover{border-color:var(--steel)}
@@ -5008,8 +5013,8 @@ let CURRENT_USER={name:'', initials:'?', email:'', role:''};
 // Sichtbare Build-Version – bei jeder Auslieferung hochzählen. Zeigt sich in der Kopfzeile und
 // auf dem Anmeldebildschirm, damit sich auf jedem Gerät sofort prüfen lässt, ob wirklich der
 // aktuelle Stand geladen wurde (statt bei "unterschiedlichem Stand"-Problemen zu raten).
-const BUILD_VERSION='2026-12-01.27';
-const APP_VERSION='1.21.0'; // Versionsnummer wie Installer/Mobile (unauffällig unten in der Seitenleiste angezeigt)
+const BUILD_VERSION='2026-12-01.28';
+const APP_VERSION='1.22.0'; // Versionsnummer wie Installer/Mobile (unauffällig unten in der Seitenleiste angezeigt)
 let CURRENT_AUTH=null; // aktueller Cloud-Login (Auth-User), null = nicht eingeloggt
 const BKP_CRB2017=[['0','Grundstück','H'],['00','Vorstudien','G'],['000','Übergangsposition','P'],['001','Grundstücksbeurteilung, Machbarkeitsstudien','P'],['002','Vermessung, Vermarkung','P'],['003','Geotechnische und weitere Gutachten','P'],['003.1','Baugrund','S'],['003.2','Grundwasser','S'],['003.3','Altlasten','S'],['003.4','Weitere Gutachten','S'],['004','Quartierplankosten, Richtplankosten','P'],['006','Umweltverträglichkeitsprüfung','P'],['009','Übriges','P'],['01','Grundstücks- bzw. Baurechtserwerb','G'],['010','Übergangsposition','P'],['011','Grundstückserwerb','P'],['012','Baurechtserwerb','P'],['013','Brandmauereinkauf','P'],['018','Sanierung Altlasten','P'],['019','Übriges','P'],['02','Nebenkosten zu Grundstücks- bzw. Baurechtserwerb','G'],['020','Übergangsposition','P'],['021','Handänderungssteuer','P'],['022','Notariatskosten','P'],['023','Grundbuchgebühren','P'],['024','Anwaltskosten, Gerichtskosten','P'],['025','Vermittlungsprovisionen','P'],['029','Übriges','P'],['03','Abfindungen, Servitute, Beiträge','G'],['030','Übergangsposition','P'],['031','Abfindungen an Mieter und Pächter','P'],['032','Inkonvenienzentschädigungen','P'],['033','Errichtung von Servituten','P'],['034','Ablösung von Servituten','P'],['035','Wirtschaftspatente','P'],['036','Beiträge Melioration','P'],['037','Beiträge Güterzusammenlegung','P'],['038','Perimeterbeiträge','P'],['039','Übriges','P'],['04','Finanzierung vor Baubeginn','G'],['040','Übergangsposition','P'],['041','Errichten von Hypotheken auf Grundstück','P'],['042','Hypothekarzinsen','P'],['043','Baurechtszinsen','P'],['044','Darlehenszinsen','P'],['045','Eigenkapitalzinsen','P'],['046','Grundstücksteuern','P'],['048','Versicherungen bis Baubeginn','P'],['049','Übriges','P'],['05','Leitungen ausserhalb Grundstück','G'],['050','Übergangsposition','P'],['051','Erdarbeiten','P'],['052','Kanalisationsleitungen','P'],['053','Elektroleitungen, Gebäudeautomation','P'],['054','Leitungen für HLK-Anlagen','P'],['055','Sanitärleitungen','P'],['056','Nebenarbeiten','P'],['059','Übriges','P'],['06','Verkehrsanlagen ausserhalb Grundstück','G'],['060','Übergangsposition','P'],['061','Strassen','P'],['062','Bahnen','P'],['063','Wasserwege','P'],['069','Übriges','P'],['09','Honorare','G'],['090','Übergangsposition','P'],['091','Architekt','P'],['092','Bauingenieur','P'],['093','Elektroingenieur','P'],['094','HLK-Ingenieur','P'],['095','Sanitäringenieur','P'],['096','Landschaftsarchitekt','P'],['097','Spezialisten 1','P'],['097.0','Geometer','S'],['097.1','Geologe, Geotechniker','S'],['098','Spezialisten 2','P'],['098.2','Bauökonom','S'],['098.6','Verkaufsaufwendungen','S'],['099','Übriges','P'],['1','Vorbereitungsarbeiten','H'],['10','Bestandsaufnahmen, Baugrunduntersuchungen','G'],['100','Übergangsposition','P'],['101','Bestandsaufnahmen','P'],['101.1','Planaufnahmen','S'],['101.2','Schadstoffuntersuchungen','S'],['101.3','Erschütterungsmessungen','S'],['101.4','Rissprotokolle','S'],['101.5','Bestandsaufnahmen Bausubstanz','S'],['101.6','Bestandsaufnahmen Gebäudetechnik','S'],['101.7','Weitere Aufnahmen','S'],['102','Baugrunduntersuchungen','P'],['103','Grundwasseruntersuchungen','P'],['104','Baugespann','P'],['109','Übriges','P'],['11','Räumungen, Terrainvorbereitungen','G'],['110','Übergangsposition','P'],['111','Rodungen','P'],['112','Rückbau','P'],['112.0','Demontagen','S'],['112.1','Abbrüche','S'],['112.2','Entsorgung spezieller Bauteile','S'],['113','Sanierung Altlasten','P'],['114','Erdbewegungen','P'],['114.0','Baustelleneinrichtung','S'],['114.1','Erdarbeiten','S'],['119','Übriges','P'],['12','Sicherungen, Provisorien','G'],['120','Übergangsposition','P'],['121','Sicherung vorhandener Anlagen','P'],['122','Provisorien','P'],['123','Unterfangungen','P'],['123.0','Baustelleneinrichtungen','S'],['123.1','Gerüste','S'],['123.2','Spezielle Unterfangungsarbeiten','S'],['123.3','Erdarbeiten','S'],['123.4','Kanalisationen','S'],['123.5','Beton- und Stahlbetonarbeiten','S'],['123.6','Mauerarbeiten','S'],['129','Übriges','P'],['13','Gemeinsame Baustelleneinrichtung','G'],['130','Übergangsposition','P'],['131','Abschrankungen','P'],['132','Zufahrten, Plätze','P'],['133','Büro Bauleitung','P'],['134','Unterkünfte, Verpflegungseinrichtungen','P'],['135','Provisorische Installationen','P'],['135.0','Kanalisationen','S'],['135.1','Elektro','S'],['135.2','HLK-Anlagen, Gebäudeautomation','S'],['135.3','Wasser','S'],['135.4','Telekommunikation','S'],['136','Kosten für Energie, Wasser und dgl.','P'],['137','Provisorische Abschlüsse und Abdeckungen','P'],['138','Sortierung Bauabfälle','P'],['139','Übriges','P'],['14','Anpassungen an bestehenden Bauten','G'],['140','Übergangsposition','P'],['141','Terraingestaltung, Rohbau 1','P'],['141.0','Erdarbeiten','S'],['141.1','Baumeisterarbeiten','S'],['141.2','Montagebau in Beton, vorgefertigtem Mauerwerk','S'],['141.3','Montagebau in Stahl','S'],['141.4','Montagebau in Holz','S'],['141.5','Montagebau als Leichtkonstruktion','S'],['141.6','Natur- und Kunststeinarbeiten','S'],['142','Rohbau 2','P'],['142.1','Fenster, Aussentüren, Tore','S'],['142.2','Spenglerarbeiten','S'],['142.3','Blitzschutzinstallationen','S'],['142.4','Bedachungsarbeiten','S'],['142.5','Spezielle Dichtungen und Dämmungen','S'],['142.6','Fassadenputze','S'],['142.7','Äussere Oberflächenbehandlungen','S'],['142.8','Äussere Abschlüsse, Sonnenschutzanlagen','S'],['143','Elektroanlagen','P'],['144','HLK-Anlagen, Gebäudeautomation','P'],['145','Sanitäranlagen','P'],['146','Transportanlagen, Lageranlagen','P'],['147','Ausbau 1','P'],['147.1','Gipserarbeiten','S'],['147.2','Metallbauarbeiten','S'],['147.3','Schreinerarbeiten','S'],['147.4','Innere Spezialverglasungen','S'],['147.5','Schliessanlagen','S'],['147.6','Innere Abschlüsse','S'],['147.7','Elementwände','S'],['148','Ausbau 2','P'],['148.1','Bodenbeläge','S'],['148.2','Wandbeläge, Wandbekleidungen','S'],['148.3','Deckenbekleidungen','S'],['148.4','Hafnerarbeiten','S'],['148.5','Innere Oberflächenbehandlungen','S'],['148.6','Bautrocknung','S'],['148.7','Baureinigung','S'],['148.8','Gärtnerarbeiten','S'],['149','Übriges','P'],['15','Anpassungen an bestehenden Erschliessungsanlagen','G'],['150','Übergangsposition','P'],['151','Erdarbeiten','P'],['152','Kanalisationsleitungen','P'],['153','Elektroleitungen, Gebäudeautomation','P'],['154','Leitungen für HLK-Anlagen','P'],['155','Sanitärleitungen','P'],['156','Nebenarbeiten','P'],['159','Übriges','P'],['16','Anpassungen an bestehenden Verkehrsanlagen','G'],['160','Übergangsposition','P'],['161','Strassen','P'],['162','Bahnen','P'],['163','Wasserwege','P'],['169','Übriges','P'],['17','Spezialtiefbau','G'],['170','Übergangsposition','P'],['171','Pfähle','P'],['172','Baugrubenabschlüsse','P'],['173','Aussteifungen','P'],['174','Anker','P'],['175','Grundwasserabdichtungen','P'],['176','Wasserhaltung','P'],['176.0','Offene Wasserhaltung','S'],['176.1','Grundwasserabsenkungen','S'],['177','Baugrundverbesserungen','P'],['178','Nebenarbeiten','P'],['179','Übriges','P'],['19','Honorare','G'],['190','Übergangsposition','P'],['191','Architekt','P'],['192','Bauingenieur','P'],['193','Elektroingenieur','P'],['194','HLK-Ingenieur','P'],['195','Sanitäringenieur','P'],['196','Landschaftsarchitekt','P'],['197','Spezialisten 1','P'],['197.0','Geometer','S'],['197.1','Geologe, Geotechniker','S'],['197.2','Fachkoordinator','S'],['197.6','Gebäudeautomationsingenieur','S'],['198','Spezialisten 2','P'],['198.2','Bauökonom','S'],['198.5','Brandschutzingenieur','S'],['199','Übriges','P'],['2','Gebäude','H'],['20','Baugrube','G'],['200','Übergangsposition','P'],['201','Baugrubenaushub','P'],['201.0','Baustelleneinrichtung','S'],['201.1','Erdarbeiten','S'],['201.2','Kontaminiertes Material','S'],['209','Übriges','P'],['21','Rohbau 1','G'],['210','Übergangsposition','P'],['211','Baumeisterarbeiten','P'],['211.0','Baustelleneinrichtung','S'],['211.1','Gerüste','S'],['211.3','Baumeisteraushub','S'],['211.4','Kanalisationen im Gebäude','S'],['211.5','Beton- und Stahlbetonarbeiten','S'],['211.6','Mauerarbeiten','S'],['211.7','Instandsetzungsarbeiten','S'],['211.8','Witterungsbedingte Massnahmen','S'],['212','Montagebau in Beton, vorgefertigtem Mauerwerk','P'],['212.0','Baustelleneinrichtung','S'],['212.1','Gerüste','S'],['212.2','Elemente aus Beton','S'],['212.3','Elemente aus vorgefertigtem Mauerwerk','S'],['212.4','Elemente aus Porenbeton','S'],['213','Montagebau in Stahl','P'],['213.0','Baustelleneinrichtung','S'],['213.1','Gerüste','S'],['213.2','Stahlkonstruktionen','S'],['213.5','Äussere Bekleidungen','S'],['214','Montagebau in Holz','P'],['214.0','Baustelleneinrichtung','S'],['214.1','Zimmerarbeiten','S'],['214.2','Ingenieurholzbau','S'],['214.3','Holzelementbau','S'],['214.4','Äussere Bekleidungen, Gesimse, Treppen','S'],['214.5','Gerüste','S'],['214.6','Geneigte Dächer, Unterkonstruktionen','S'],['215','Montagebau als Leichtkonstruktion','P'],['215.0','Baustelleneinrichtung','S'],['215.1','Gerüste','S'],['215.2','Fassadenbau','S'],['215.4','Traggerippe','S'],['215.5','Äussere Bekleidungen','S'],['216','Natur- und Kunststeinarbeiten','P'],['216.0','Natursteinarbeiten','S'],['216.1','Kunststeinarbeiten','S'],['217','Schutzraumabschlüsse','P'],['219','Übriges','P'],['22','Rohbau 2','G'],['220','Übergangsposition','P'],['221','Fenster, Aussentüren, Tore','P'],['221.0','Fenster aus Holz-Metall','S'],['221.1','Fenster aus Holz','S'],['221.2','Fenster aus Kunststoff','S'],['221.3','Fenster aus Stahl','S'],['221.4','Fenster aus Aluminium','S'],['221.5','Aussentüren, Tore aus Holz','S'],['221.6','Aussentüren, Tore aus Metall','S'],['221.7','Schaufensteranlagen','S'],['221.8','Spezielle äussere lichtdurchlässige Bauteile','S'],['221.9','Metallbaufertigteile','S'],['222','Spenglerarbeiten','P'],['223','Bedachungsarbeiten','P'],['224','Deckungen','P'],['224.0','Deckungen geneigte Dächer','S'],['224.1','Dichtungsbeläge Flachdächer','S'],['224.2','Glaseinbauten in geneigten Dächern','S'],['224.3','Gerüste','S'],['224.4','Spezielle Dichtungen und Dämmungen','S'],['225','Fugendichtungen','P'],['225.0','Fugendichtungen','S'],['225.1','Spezielle Dämmungen','S'],['225.2','Spezielle Feuchtigkeitsabdichtungen','S'],['225.3','Brandschutzbekleidungen und dgl.','S'],['225.4','Fassadenputze','S'],['226','Gerüste','P'],['226.0','Aussenputze','S'],['226.1','Verputzte Aussenwärmedämmungen','S'],['226.2','Äussere Oberflächenbehandlungen','S'],['227','Äussere Oberflächenbehandlungen','P'],['227.0','Gerüste','S'],['227.1','Äussere Malerarbeiten','S'],['227.2','Äussere Holzschutzarbeiten','S'],['227.3','Äussere Holzbehandlungsarbeiten','S'],['228','Äussere Abschlüsse, Sonnenschutzanlagen','P'],['228.0','Fenster- und Fenstertürläden','S'],['228.1','Rollläden','S'],['228.2','Lamellenstoren (Raffstoren)','S'],['228.3','Markisen','S'],['228.4','Blendschutzanlagen','S'],['228.5','Insektenschutz','S'],['228.6','Äussere bewegliche Gitterabschlüsse','S'],['229','Übriges','P'],['23','Elektroanlagen','G'],['230','Übergangsposition','P'],['231','Starkstromanlagen','P'],['231.0','Netzersatzanlagen','S'],['231.1','Hoch- und Mittelspannungsanlagen','S'],['231.2','Schaltgerätekombinationen','S'],['231.3','Blindstromkompensations-Anlagen','S'],['231.4','Sicherheitsanlagen','S'],['231.5','Energieerzeugungsanlagen','S'],['231.9','Übriges','S'],['232','Starkstrominstallationen','P'],['232.0','Erschliessungen','S'],['232.1','Erdungen und Schutzpotenzialausgleich','S'],['232.2','Rohranlagen','S'],['232.3','Installationssysteme','S'],['232.4','Haupt- und Steigleitungen','S'],['232.5','Lichtinstallationen','S'],['232.6','Kraftinstallationen','S'],['232.7','HLKS-Installationen','S'],['232.9','Übriges','S'],['233','Leuchten und Lampen','P'],['233.0','Lieferung','S'],['233.1','Montage','S'],['234','Elektrogeräte','P'],['235','Schwachstromanlagen','P'],['235.0','Telekommunikationsanlagen','S'],['235.1','Radio- und Fernsehanlagen','S'],['235.2','Multimediaanlagen','S'],['235.3','Informatikanlagen','S'],['235.4','Kommunikationsanlagen','S'],['235.8','Sicherheitsanlagen','S'],['235.9','Übriges','S'],['236','Schwachstrominstallationen','P'],['236.1','Installationen zu Telekommunikationsanlagen','S'],['236.2','Radio- und Fernsehanlagen','S'],['236.3','Multimedia-Installationen','S'],['236.4','UKV-Installationen','S'],['236.5','Installationen zu Kommunikationsanlagen','S'],['236.6','Audio-, Video- und Uhreninstallationen','S'],['236.7','Sicherheitsinstallationen','S'],['236.8','Brandschutzinstallationen','S'],['236.9','Übriges','S'],['237','Gebäudeautomations-Installationen','P'],['238','Provisorische Installationen','P'],['239','Übriges','P'],['24','HLK-Anlagen, Gebäudeautomation','G'],['240','Übergangsposition','P'],['242','Heizungsanlagen','P'],['242.0','Apparate','S'],['242.1','Leitungen','S'],['242.2','Armaturen, Instrumente','S'],['242.3','Regelung','S'],['242.4','Schaltgerätekombinationen','S'],['242.5','Transport, Montage','S'],['242.6','Dämmungen','S'],['242.7','Unternehmerdienstleistungen','S'],['244','Lufttechnische Anlagen','P'],['244.0','Apparate','S'],['244.1','Leitungen','S'],['244.2','Armaturen, Instrumente','S'],['244.3','Regelung','S'],['244.4','Schaltgerätekombinationen','S'],['244.5','Transport, Montage','S'],['244.6','Dämmungen','S'],['244.7','Unternehmerdienstleistungen','S'],['245','Rauch- und Wärmeabzugsanlagen','P'],['245.0','Apparate','S'],['245.1','Leitungen','S'],['245.2','Armaturen, Instrumente','S'],['245.3','Regelung','S'],['245.4','Schaltgerätekombinationen','S'],['245.5','Transport, Montage','S'],['245.6','Dämmungen','S'],['245.7','Unternehmerdienstleistungen','S'],['246','Kälteanlagen','P'],['246.0','Apparate','S'],['246.1','Leitungen','S'],['246.2','Armaturen, Instrumente','S'],['246.3','Regelung','S'],['246.4','Schaltgerätekombinationen','S'],['246.5','Transport, Montage','S'],['246.6','Dämmungen','S'],['246.7','Unternehmerdienstleistungen','S'],['247','Spezialanlagen','P'],['247.4','Schutzraumbelüftungen','S'],['247.5','Thermische Solaranlagen','S'],['247.6','Spezielle Energieerzeugung','S'],['247.7','Staubsaugeranlagen','S'],['248','Gebäudeautomation','P'],['248.1','Managementebene','S'],['248.2','Automationsebene','S'],['248.3','Feldebene','S'],['248.4','Raumautomation','S'],['248.5','Automationsnetzwerk','S'],['248.6','Schaltgerätekombinationen','S'],['248.7','Integration','S'],['249','Übriges','P'],['25','Sanitäranlagen','G'],['250','Übergangsposition','P'],['251','Allgemeine Sanitärapparate','P'],['251.0','Lieferung','S'],['251.1','Montage','S'],['252','Spezielle Sanitärapparate','P'],['252.0','Lieferung','S'],['252.1','Montage','S'],['253','Versorgungs- und Entsorgungsapparate','P'],['253.0','Wassernachbehandlung','S'],['253.1','Wassererwärmer','S'],['253.2','Abwasserhebeanlagen','S'],['253.3','Druckluftzeuger','S'],['253.6','Thermische Solaranlagen','S'],['254','Sanitärleitungen','P'],['254.1','Kaltwasserleitungen','S'],['254.2','Warmwasserleitungen','S'],['254.3','Drucklufttleitungen','S'],['254.4','Gasleitungen','S'],['254.5','Löschleitungen','S'],['254.6','Leitungen für thermische Solaranlagen','S'],['254.7','Schmutzwasserleitungen','S'],['254.8','Regenwasserleitungen','S'],['254.9','Grundleitungen','S'],['255','Dämmungen','P'],['256','Sanitärinstallationselemente','P'],['256.0','Lieferung','S'],['256.1','Montage','S'],['257','Löschanlagen','P'],['257.1','Sprinkleranlagen','S'],['257.2','Feuerlöschposten','S'],['258','Kücheneinrichtungen','P'],['259','Übriges','P'],['26','Transportanlagen, Lageranlagen','G'],['260','Übergangsposition','P'],['261','Aufzüge','P'],['262','Fahrtreppen, Fahrstei ge','P'],['263','Fassadenreinigungsanlagen','P'],['264','Sonstige Förderanlagen','P'],['265','Hebeeinrichtungen','P'],['266','Parkieranlagen','P'],['269','Übriges','P'],['27','Ausbau 1','G'],['270','Übergangsposition','P'],['271','Gipserarbeiten','P'],['271.0','Innenputze','S'],['271.1','Trockenbauarbeiten','S'],['271.2','Gerüste','S'],['272','Metallbauarbeiten','P'],['272.0','Innentüren aus Metall','S'],['272.1','Metallbaufertigteile','S'],['272.2','Allgemeine Metallbauarbeiten','S'],['272.3','Innere Verglasungen','S'],['272.4','Schutzraumteile','S'],['273','Schreinerarbeiten','P'],['273.0','Innentüren','S'],['273.1','Wandschränke, Gestelle und dgl.','S'],['273.2','Innere Verglasungen','S'],['273.3','Allgemeine Schreinerarbeiten','S'],['274','Innere Spezialverglasungen','P'],['275','Schliessanlagen','P'],['276','Innere Abschlüsse','P'],['276.0','Verdunkelungseinrichtungen','S'],['276.1','Innere bewegliche Gitterabschlüsse','S'],['276.2','Vorhangsysteme','S'],['277','Elementwände','P'],['277.0','Versetzbare Elementwände','S'],['277.1','Schiebe- und Faltwände','S'],['277.2','Fest stehende Elementwände','S'],['278','Beschriftungen, Markierungen, Signaletik','P'],['279','Übriges','P'],['28','Ausbau 2','G'],['280','Übergangsposition','P'],['281','Bodenbeläge','P'],['281.0','Estriche (Unterlagsböden)','S'],['281.1','Fugenlose Bodenbeläge','S'],['281.2','Bodenbeläge aus Kunststoffen, Textilien und dgl.','S'],['281.4','Bodenbeläge aus Naturstein','S'],['281.5','Bodenbeläge aus Kunststein','S'],['281.6','Bodenbeläge aus Holz','S'],['281.7','Bodenbeläge aus Platten','S'],['281.8','Doppelböden','S'],['281.9','Sockel','S'],['282','Wandbeläge, Wandbekleidungen','P'],['282.0','Fugenlose Wandbeläge','S'],['282.1','Tapeziererarbeiten','S'],['282.2','Wandbekleidungen aus Naturstein','S'],['282.3','Wandbekleidungen aus Kunststein','S'],['282.4','Wandbeläge aus Platten','S'],['282.5','Wandbekleidungen aus Holz und Holzwerkstoffen','S'],['282.6','Wandbekleidungen aus Kunststoffen, Textilien und dgl.','S'],['282.7','Gerüste','S'],['283','Deckenbekleidungen','P'],['283.0','Gerüste','S'],['283.1','Deckenbekleidungen aus Metall','S'],['283.2','Deckenbekleidungen aus Gips','S'],['283.3','Deckenbekleidungen aus Mineralfasern','S'],['283.4','Deckenbekleidungen aus Holz und Holzwerkstoffen','S'],['283.5','Deckenbekleidungen aus Kunststoffen, Textilien und dgl.','S'],['284','Hafnerarbeiten','P'],['285','Innere Oberflächenbehandlungen','P'],['285.0','Gerüste','S'],['285.1','Innere Malerarbeiten','S'],['285.2','Innere Holzschutzarbeiten','S'],['285.3','Innere Holzbehandlungsarbeiten','S'],['286','Bautrocknung','P'],['287','Baureinigung','P'],['288','Gärtnerarbeiten (Gebäude)','P'],['289','Übriges','P'],['29','Honorare','G'],['290','Übergangsposition','P'],['291','Architekt','P'],['292','Bauingenieur','P'],['293','Elektroingenieur','P'],['294','HLK-Ingenieur','P'],['295','Sanitäringenieur','P'],['296','Landschaftsarchitekt','P'],['297','Spezialisten 1','P'],['297.0','Geometer','S'],['297.1','Geologe, Geotechniker','S'],['297.2','Innenarchitekt','S'],['297.3','Bauphysiker','S'],['297.4','Akustiker','S'],['297.5','Fachkoordinator','S'],['297.6','Gebäudeautomationsingenieur','S'],['297.7','Fassadeningenieur','S'],['298','Spezialisten 2','P'],['298.2','Bauökonom','S'],['298.3','Prüfingenieur','S'],['298.4','Umweltingenieur','S'],['298.5','Brandschutzingenieur','S'],['299','Übriges','P'],['3','Betriebseinrichtungen','H'],['30','Baugrube','G'],['300','Übergangsposition','P'],['301','Baugruben aushub','P'],['309','Übriges','P'],['31','Rohbau 1','G'],['311','Baumeisterarbeiten','P'],['312','Montagebau in Beton, vorgefertigtem Mauerwerk','P'],['313','Montagebau in Stahl','P'],['314','Montagebau in Holz','P'],['315','Montagebau als Leichtkonstruktion','P'],['316','Natur- und Kunststeinarbeiten','P'],['317','Schutzraumabschlüsse','P'],['319','Übriges','P'],['32','Rohbau 2','G'],['320','Übergangsposition','P'],['321','Fenster, Aussentüren, Tore','P'],['322','Spenglerarbeiten','P'],['323','Blitzschutzanlagen','P'],['324','Bedachungsarbeiten','P'],['325','Spezielle Dichtungen und Dämmungen','P'],['326','Fassadenputze','P'],['327','Äussere Oberflächenbehandlungen','P'],['328','Äussere Abschlüsse, Sonnenschutzanlagen','P'],['329','Übriges','P'],['33','Elektroanlagen','G'],['330','Übergangsposition','P'],['331','Starkstromapparate','P'],['332','Starkstrominstallationen','P'],['333','Leuchten und Lampen','P'],['334','Elektrogeräte','P'],['335','Schwachstromapparate','P'],['336','Schwachstrominstallationen','P'],['337','Gebäudeautomations-Installationen','P'],['338','Provisorische Installationen','P'],['339','Übriges','P'],['34','HLK-Anlagen, Gebäudeautomation','G'],['340','Übergangsposition','P'],['342','Heizungsanlagen','P'],['344','Lufttechnische Anlagen','P'],['345','Rauch- und Wärmeabzugsanlagen','P'],['346','Kälteanlagen','P'],['347','Spezialanlagen','P'],['348','Gebäudeautomation','P'],['349','Übriges','P'],['35','Sanitäranlagen','G'],['350','Übergangsposition','P'],['351','Allgemeine Sanitärapparate','P'],['351.0','Lieferung','S'],['351.1','Montage','S'],['352','Spezielle Sanitärapparate','P'],['352.0','Lieferung','S'],['352.1','Montage','S'],['353','Versorgungs- und Entsorgungsapparate','P'],['353.0','Wassernachbehandlung','S'],['353.1','Wassererwärmer','S'],['353.2','Abwasserhebeanlagen','S'],['353.3','Druckluftzeuger','S'],['353.6','Thermische Solaranlagen','S'],['354','Sanitärleitungen','P'],['354.1','Kaltwasserleitungen','S'],['354.2','Warmwasserleitungen','S'],['354.3','Drucklufttleitungen','S'],['354.4','Gasleitungen','S'],['354.5','Löschleitungen','S'],['354.6','Leitungen für thermische Solaranlagen','S'],['354.7','Schmutzwasserleitungen','S'],['354.8','Regenwasserleitungen','S'],['354.9','Grundleitungen','S'],['355','Dämmungen','P'],['356','Sanitärinstallationselemente','P'],['356.0','Lieferung','S'],['356.1','Montage','S'],['357','Löschanlagen','P'],['357.1','Sprinkleranlagen','S'],['357.2','Feuerlöschposten','S'],['358','Kücheneinrichtungen','P'],['359','Übriges','P'],['36','Transportanlagen, Lageranlagen','G'],['360','Übergangsposition','P'],['361','Aufzüge','P'],['362','Fahrtreppen, Fahrstei ge','P'],['364','Sonstige Förderanlagen','P'],['365','Hebeeinrichtungen','P'],['366','Parkieranlagen','P'],['369','Übriges','P'],['37','Ausbau 1','G'],['370','Übergangsposition','P'],['371','Gipserarbeiten','P'],['372','Metallbauarbeiten','P'],['373','Schreinerarbeiten','P'],['374','Innere Spezialverglasungen','P'],['375','Schliessanlagen','P'],['376','Innere Abschlüsse','P'],['377','Elementwände','P'],['378','Beschriftungen, Markierungen, Signaletik','P'],['379','Übriges','P'],['38','Ausbau 2','G'],['380','Übergangsposition','P'],['381','Bodenbeläge','P'],['382','Wandbeläge, Wandbekleidungen','P'],['383','Deckenbekleidungen','P'],['384','Hafnerarbeiten','P'],['385','Innere Oberflächenbehandlungen','P'],['386','Bautrocknung','P'],['387','Baureinigung','P'],['39','Honorare','G'],['390','Übergangsposition','P'],['391','Architekt','P'],['392','Bauingenieur','P'],['393','Elektroingenieur','P'],['394','HLK-Ingenieur','P'],['395','Sanitäringenieur','P'],['396','Landschaftsarchitekt','P'],['397','Spezialisten 1','P'],['397.0','Geometer','S'],['397.1','Geologe, Geotechniker','S'],['397.2','Innenarchitekt','S'],['397.3','Bauphysiker','S'],['397.4','Akustiker','S'],['397.5','Fachkoordinator','S'],['397.6','Gebäudeautomationsingenieur','S'],['397.7','Fassadeningenieur','S'],['398','Spezialisten 2','P'],['398.2','Bauökonom','S'],['398.3','Prüfingenieur','S'],['398.4','Umweltingenieur','S'],['398.5','Brandschutzingenieur','S'],['399','Übriges','P'],['4','Umgebung','H'],['40','Terraingestaltung','G'],['400','Übergangsposition','P'],['401','Erdbewegungen','P'],['401.0','Baustelleneinrichtung','S'],['401.1','Erdarbeiten','S'],['409','Übriges','P'],['41','Rohbau- und Ausbauarbeiten','G'],['410','Übergangsposition','P'],['411','Baumeisterarbeiten','P'],['411.0','Baustelleneinrichtung','S'],['411.1','Gerüste','S'],['411.2','Böschungs- und Uferverbaungen','S'],['411.3','Baumeisteraushub','S'],['411.4','Kanalisationen ausserhalb Gebäude','S'],['411.5','Beton- und Stahlbetonarbeiten','S'],['411.6','Maurerarbeiten','S'],['411.7','Instandsetzungsarbeiten','S'],['411.8','Witterungsbedingte Massnahmen','S'],['413','Übriger Rohbau 1','P'],['413.2','Montagebau in Beton, vorgefertigtem Mauerwerk','S'],['413.3','Montagebau in Stahl','S'],['413.4','Montagebau in Holz','S'],['413.5','Montagebau als Leichtkonstruktion','S'],['413.6','Natur- und Kunststeinarbeiten','S'],['414','Rohbau 2','P'],['414.1','Fenster, Aussentüren, Tore','S'],['414.2','Spenglerarbeiten','S'],['414.3','Blitzschutzanlagen','S'],['414.4','Bedachungsarbeiten','S'],['414.5','Spezielle Dichtungen und Dämmungen','S'],['414.6','Fassadenputze','S'],['414.7','Äussere Oberflächenbehandlungen','S'],['414.8','Äussere Abschlüsse, Sonnenschutzanlagen','S'],['414.9','Arealabschlüsse','S'],['415','Ausbau 1','P'],['416','Ausbau 2','P'],['419','Übriges','P'],['42','Gartenanlagen','G'],['420','Übergangsposition','P'],['421','Gärtnerarbeiten','P'],['422','Einfriedungen','P'],['423','Ausstattungen, Geräte','P'],['424','Spiel- und Sportplätze','P'],['425','Stützmauern','P'],['429','Übriges','P'],['44','Installationen','G'],['440','Übergangsposition','P'],['442','Elektroanlagen','P'],['443','HLK-Anlagen, Gebäudeautomation','P'],['444','Sanitäranlagen','P'],['446','Transportanlagen','P'],['449','Übriges','P'],['45','Leitungen innerhalb Grundstück','G'],['450','Übergangsposition','P'],['452','Kanalisationsleitungen','P'],['453','Elektroleitungen, Gebäudeautomation','P'],['454','Leitungen für HLK-Anlagen','P'],['455','Sanitärleitungen','P'],['456','Nebenarbeiten','P'],['459','Übriges','P'],['46','Trassenbauten','G'],['460','Übergangsposition','P'],['461','Erd- und Unterbau','P'],['463','Oberbau','P'],['464','Entwässerung','P'],['465','Werkleitungen und Kanalisationen','P'],['468','Ausbau','P'],['47','Kunstbauten','G'],['470','Übergangsposition','P'],['471','Baugrube','P'],['472','Tragkonstruktionen','P'],['473','Oberbau','P'],['474','Entwässerung','P'],['475','Werkleitungen und Kanalisationen','P'],['477','Transportanlagen','P'],['478','Ausbau','P'],['48','Untertagbauten','G'],['480','Übergangsposition','P'],['481','Vortrieb','P'],['482','Auskleidungen, Gewölbe','P'],['483','Oberbau','P'],['484','Entwässerung und Wasserversorgung','P'],['485','Werkleitungen und Kanalisationen','P'],['487','Transportanlagen','P'],['488','Ausbau','P'],['49','Honorare','G'],['490','Übergangsposition','P'],['491','Architekt','P'],['492','Bauingenieur','P'],['493','Elektroingenieur','P'],['494','HLK-Ingenieur','P'],['495','Sanitäringenieur','P'],['496','Landschaftsarchitekt','P'],['497','Spezialisten 1','P'],['497.1','Geologie, Geotechniker','S'],['497.2','Innenarchitekt','S'],['497.3','Bauphysiker','S'],['497.4','Akustiker','S'],['497.5','Fachkoordinator','S'],['498','Spezialisten 2','P'],['498.2','Bauökonom','S'],['498.4','Umweltingenieur','S'],['499','Übriges','P'],['5','Baunebenkosten','H'],['50','Wettbewerbskosten','G'],['500','Übergangsposition','P'],['501','Wettbewerbe','P'],['509','Übriges','P'],['51','Bewilligungen, Gebühren','G'],['510','Übergangsposition','P'],['511','Bewilligungen, Gebühren','P'],['512','Anschlussgebühren','P'],['512.0','Kanalisation','S'],['512.1','Elektrizität','S'],['512.2','Kommunikation','S'],['512.3','Gas','S'],['512.4','Wasser','S'],['512.5','Fernheizung','S'],['512.6','Radio, Fernsehen','S'],['519','Übriges','P'],['52','Dokumentation und Präsentation','G'],['520','Übergangsposition','P'],['521','Muster, Materialprüfungen','P'],['521.0','Muster','S'],['521.1','Materialprüfungen','S'],['522','Modelle','P'],['523','Fotos','P'],['524','Vervielfältigungen, Plandokumente','P'],['525','Dokumentation','P'],['529','Übriges','P'],['53','Versicherungen','G'],['530','Übergangsposition','P'],['531','Bauzeitversicherungen','P'],['532','Spezialversicherungen','P'],['533','Selbstbehalt in Schadenfällen während der Bauzeit','P'],['539','Übriges','P'],['54','Finanzierung ab Baubeginn','G'],['540','Übergangsposition','P'],['541','Errichten von Hypotheken auf','P'],['543','Baukreditzinsen, Bankspesen','P'],['544','Baurechtszinsen','P'],['545','Eigenkapitalzinsen','P'],['546','Liegenschaftssteuer während der Bauzeit','P'],['548','Rückvergütungen','P'],['549','Übriges','P'],['55','Bauherrenleistungen','G'],['550','Übergangsposition','P'],['557','Betriebsplanung','P'],['558','Projektleitung, Projektbegleitung','P'],['559','Übriges','P'],['56','Übrige Baunebenkosten','G'],['560','Übergangsposition','P'],['561','Bewachung durch Dritte','P'],['562','Entschädigungen, Nutzerkosten, Ersatzabgaben','P'],['562.1','Nachbar- und Mieterentschädigungen','S'],['562.2','Einkauf Schutzraum','S'],['562.3','Ersatzabgabe Parkplätze','S'],['562.9','Übriges','S'],['563','Miete von fremdem Grund','P'],['564','Gutachten','P'],['565','Reisespesen','P'],['566','Grundsteinlegung, Aufrichte, Einweihung','P'],['567','Anwaltskosten, Gerichtskosten','P'],['568','Baureklame','P'],['569','Übriges','P'],['57','Mehrwertsteuer (MWST)','G'],['570','Übergangsposition (MWST)','P'],['571','Grundstück (MWST)','P'],['572','Vorbereitungsarbeiten (MWST)','P'],['573','Gebäude (MWST)','P'],['574','Betriebseinrichtungen (MWST)','P'],['575','Umgebung (MWST)','P'],['576','Baunebenkosten (MWST)','P'],['579','Ausstattung (MWST)','P'],['58','Rückstellungen und Reserven','G'],['580','Übergangsposition','P'],['581','Rückstellungen für zu erwartende Kosten','P'],['582','Rückstellungen für Teuerung','P'],['583','Reserven für Unvorhergesehenes','P'],['589','Übriges','P'],['59','Übergangskonten für Honorare','G'],['590','Übergangsposition','P'],['598','Spezialisten','P'],['598.0','Bauherrenberater','S'],['598.1','FM-Berater','S'],['598.6','Verkaufsaufwendungen','S'],['599','Übriges','P'],['6','Reserve','H'],['7','Reserve','H'],['8','Reserve','H'],['9','Ausstattung','H'],['90','Möbel','G'],['900','Übergangsposition','P'],['902','Garderobeneinrichtungen, Gestelle und dgl.','P'],['908','Sporteinrichtungen','P'],['909','Übriges','P'],['91','Beleuchtungskörper','G'],['910','Übergangsposition','P'],['919','Übriges','P'],['92','Textilien','G'],['920','Übergangsposition','P'],['921','Vorhänge und Innendekorationsarbeiten','P'],['929','Übriges','P'],['93','Geräte, Apparate','G'],['930','Übergangsposition','P'],['939','Übriges','P'],['94','Kleininventar','G'],['940','Übergangsposition','P'],['949','Übriges','P'],['96','Transportmittel','G'],['960','Übergangsposition','P'],['969','Übriges','P'],['97','Verbrauchsmaterial','G'],['970','Übergangsposition','P'],['979','Übriges','P'],['98','Kunst am Bau','G'],['980','Übergangsposition','P'],['989','Übriges','P'],['99','Honorare','G'],['990','Übergangsposition','P'],['991','Architekt','P'],['992','Bauingenieur','P'],['993','Elektroingenieur','P'],['994','HLK-Ingenieur','P'],['995','Sanitäringenieur','P'],['996','Landschaftsarchitekt','P'],['997','Spezialisten 1','P'],['997.0','Geometer','S'],['997.2','Innenarchitekt','S'],['997.3','Bauphysiker','S'],['997.4','Akustiker','S'],['998','Spezialisten 2','P'],['998.2','Bauökonom','S'],['999','Übriges','P']];
 // BKP_CRB2017: [Nummer, Bezeichnung, Ebene] – Ebene: H=Hauptgruppe, G=Gruppe, P=Position, S=Sub-Position.
@@ -5228,7 +5233,7 @@ function _dictateLang(){ try{ return localStorage.getItem('bauview_dictate_lang'
 function _setDictateLang(l){ try{ localStorage.setItem('bauview_dictate_lang',l); }catch(e){} }
 // Hängt einen Diktier-Knopf + Sprachwahl direkt neben ein Textfeld (Label-Zeile).
 // Erscheint nur, wenn der Browser Spracherkennung unterstützt (kein Fehler in anderen Browsern).
-function attachDictateButton(labelEl,textareaEl){
+function attachDictateButton(labelEl,textareaEl,opts){
   const SR=window.SpeechRecognition||window.webkitSpeechRecognition;
   if(!SR||!labelEl||!textareaEl)return;
   const wrap=document.createElement('span');wrap.className='dictate-wrap';
@@ -5261,7 +5266,10 @@ function attachDictateButton(labelEl,textareaEl){
       if(e.error==='not-allowed')toast('Mikrofon-Zugriff wurde verweigert',false,true);
       else if(e.error!=='no-speech'&&e.error!=='aborted')toast('Spracherkennung: '+e.error,false,true);
     };
-    rec.onend=()=>{recording=false;btn.classList.remove('active');};
+    rec.onend=()=>{recording=false;btn.classList.remove('active');
+      // Optional: Aufrufer nach abgeschlossenem Diktat informieren (z.B. Mangel: Felder erkennen)
+      if(finalTxt.trim()&&opts&&typeof opts.onFinal==='function'){ try{ Promise.resolve(opts.onFinal(finalTxt.trim())).catch(e=>console.warn('Diktat onFinal',e)); }catch(e){ console.warn('Diktat onFinal',e); } }
+    };
     try{rec.start();recording=true;btn.classList.add('active');}
     catch(e){toast('Spracherkennung konnte nicht gestartet werden',false,true);}
   };
@@ -14031,6 +14039,302 @@ async function selectDefect(id){
   state.defectId=id;await renderMarkers();openDrawer(await get('defects',id));
 }
 
+// >>> SPRACHE-MANGEL-PARSER
+/* ---------- Sprache → Mangel: Felder aus dem Beschreibungstext erkennen ----------
+   Reine Funktion, lokal im Browser, ohne Netzwerk und ohne KI. Liefert nur Vorschläge;
+   das Füllen (nur leere Felder) übernimmt _defectApplyParsed im Drawer.
+   ctx: {contacts:[{id,company,trade,bkp,contact}], bkpList:['285 Innere …'], floors:[…], rooms:[…], today:Date} */
+// Längentreue Faltung: Kleinbuchstaben, Umlaute/Akzente → Grundbuchstabe (ä→a, ß→s). So bleiben
+// die Zeichenpositionen identisch mit dem Originaltext (wichtig zum Entfernen im Titel).
+function _dpFold(s){
+  return String(s||'').toLowerCase().replace(/[äàáâã]/g,'a').replace(/[öòóô]/g,'o').replace(/[üùúû]/g,'u')
+    .replace(/[éèêë]/g,'e').replace(/[ïìíî]/g,'i').replace(/ß/g,'s').replace(/ç/g,'c');
+}
+const _dpRxEsc=s=>s.replace(/[.*+?^${}()|[\]\\]/g,'\\$&');
+// Regex-Quelle für einen Namen, die "Müller", "Mueller" und "Muller" gleich behandelt (und ss/ß).
+function _dpNameRx(name){
+  const f=_dpFold(name).replace(/ae/g,'a').replace(/oe/g,'o').replace(/ue/g,'u').replace(/\s+/g,' ').trim();
+  if(!f)return '';
+  return f.split(' ').map(w=>_dpRxEsc(w).replace(/ss|s/g,'s{1,2}').replace(/[aou]/g,'$&e?')).join('[\\s\\-]+');
+}
+const _DP_LEGAL=/^(ag|gmbh|sa|sarl|sàrl|kg|ohg|co|und|&|\+|ltd|inc|gesmbh|genossenschaft|immobilien|cie|söhne|sohne|partner|ug)$/i;
+// Wörter, die als "markantes Wort" einer Firma zu allgemein sind
+const _DP_GENERIC=new Set(['bau','bauunternehmung','bauunternehmen','unternehmung','malerei','maler','gipserei','gipser','schreinerei','schreiner','sanitaer','sanitar','sanitär','elektro','elektrik','haustechnik','holzbau','metallbau','fensterbau','spenglerei','bedachungen','bedachung','plattenbelage','bodenbelage','service','services','technik','team','firma','gruppe','group','swiss','schweiz','suisse','heizung','luftung','lueftung','kuchen','kuechen','kuchenbau','storen','gartenbau','reinigung','installationen','montagen','handwerk','innenausbau','ausbau']);
+// Gewerke: rx = Erkennung im (gefalteten) Text, person = Handwerker-Wort (stärker, wird im Titel entfernt),
+// bkp = BKP-Nummern (erste = Vorschlag für Feld Gewerk), kw = Stichworte im Firmen-Gewerk.
+const _DP_TRADES=[
+  {k:'Maler',person:/\bmaler(?:in|s)?\b|\bmalerei\b/,rx:/\b(?:streichen|nachstreichen|anstrich|malerarbeiten)\b/,bkp:['285','227'],kw:['maler','oberflachenbehandl']},
+  {k:'Sanitär',person:/\bsanitar(?:in|e|firma)?\b|\binstallateur\b|\bsanitarinstallateur\b/,rx:/\b(?:wasserhahn|armatur|lavabo|spulkasten|abfluss|siphon|dusche tropft)\b/,bkp:['254','251','250'],kw:['sanitar','sanitaer']},
+  {k:'Elektriker',person:/\belektriker(?:in)?\b|\belektro(?:firma)?\b/,rx:/\b(?:steckdose\w*|lichtschalter|schalter|sicherung|leuchte\w*|lampe\w*)\b/,bkp:['232','231','233'],kw:['elektr']},
+  {k:'Gipser',person:/\bgipser(?:in)?\b|\bgipserei\b/,rx:/\b(?:gipserarbeiten|verputz|weissputz)\b/,bkp:['271'],kw:['gips']},
+  {k:'Schreiner',person:/\bschreiner(?:in)?\b|\bschreinerei\b/,rx:/\b(?:schreinerarbeiten|einbauschrank|turzarge)\b/,bkp:['273'],kw:['schrein']},
+  {k:'Plattenleger',person:/\bplattenleger(?:in)?\b/,rx:/\b(?:platten|plattli|fliese\w*|fugen)\b/,bkp:['281','282'],kw:['platten']},
+  {k:'Bodenleger',person:/\bbodenleger(?:in)?\b/,rx:/\b(?:parkett|bodenbelag|laminat|teppich)\b/,bkp:['281'],kw:['bodenbel','bodenleg','parkett']},
+  {k:'Heizung',person:/\bheizungs(?:monteur|installateur|firma)\b|\bheizungsbauer\b/,rx:/\b(?:heizung|heizkorper|radiator\w*|fussbodenheizung|bodenheizung)\b/,bkp:['242'],kw:['heiz']},
+  {k:'Lüftung',person:/\bluftungs(?:monteur|firma|bauer)\b/,rx:/\b(?:luftung|lueftung|ventilator|luftungsgitter|abluft|zuluft)\b/,bkp:['244'],kw:['luft','lueft']},
+  {k:'Fenster',person:/\bfensterbauer\b|\bfensterfirma\b/,rx:/\bfenster(?:n|rahmen|flugel|glas|griff|griffe|beschlag|beschlage|dichtung)?\b/,bkp:['221'],kw:['fenster']},
+  {k:'Spengler',person:/\bspengler(?:in)?\b|\bspenglerei\b/,rx:/\b(?:dachrinne|fallrohr|blechabdeckung)\b/,bkp:['222'],kw:['spengl']},
+  {k:'Dachdecker',person:/\bdachdecker(?:in)?\b/,rx:/\b(?:bedachung|ziegel|dachziegel)\b/,bkp:['223','224'],kw:['dachdeck','bedachung']},
+  {k:'Baumeister',person:/\bbaumeister(?:in)?\b/,rx:/\b(?:betonwand|mauerwerk|beton)\b/,bkp:['211'],kw:['baumeister']},
+  {k:'Metallbauer',person:/\bmetallbauer(?:in)?\b|\bschlosser(?:in)?\b/,rx:/\b(?:gelander|handlauf)\b/,bkp:['272'],kw:['metallbau','schlosser']},
+  {k:'Küche',person:/\bkuchenbauer\b|\bkuchenmonteur\b|\bkuchenlieferant\b|\bkuchenfirma\b/,rx:/\b(?:kuchenfront|kuchenkorpus|kuchenabdeckung|dampfabzug|geschirrspuler)\b/,bkp:['258'],kw:['kuche','kueche']},
+  {k:'Storen',person:/\bstorenbauer\b|\bstorenfirma\b/,rx:/\b(?:storen|rollladen|lamellenstoren|sonnenschutz|markise)\b/,bkp:['228'],kw:['storen','sonnenschutz']},
+  {k:'Lift',person:/\bliftbauer\b|\bliftfirma\b|\baufzugsfirma\b/,rx:/\baufzug\b/,bkp:['261'],kw:['lift','aufzug']}
+];
+// Typische Räume (längere zuerst prüfen, damit "Schlafzimmer" vor "Zimmer" greift)
+const _DP_ROOMS=['Schlafzimmer','Wohnzimmer','Kinderzimmer','Badezimmer','Esszimmer','Arbeitszimmer','Gästezimmer','Wohnküche','Waschküche','Treppenhaus','Technikraum','Veloraum','Kellerabteil','Tiefgarage','Abstellraum','Heizungsraum','Hauswartraum','Ankleide','Dusche','Reduit','Korridor','Entrée','Eingang','Garderobe','Balkon','Loggia','Terrasse','Garage','Wohnen','Essen','Küche','Zimmer','Keller','Estrich','Lift','Gang','Flur','Diele','Büro','Bad','WC','Technik','Dachterrasse','Sitzplatz','Vorplatz','Laubengang'].sort((a,b)=>b.length-a.length);
+const _DP_WEEKDAYS=['sonntag','montag','dienstag','mittwoch','donnerstag','freitag','samstag'];
+const _DP_MONTHS={jan:1,januar:1,feb:2,februar:2,marz:3,maerz:3,mrz:3,apr:4,april:4,mai:5,jun:6,juni:6,jul:7,juli:7,aug:8,august:8,sep:9,sept:9,september:9,okt:10,oktober:10,nov:11,november:11,dez:12,dezember:12};
+const _DP_NUMW={ein:1,eine:1,einen:1,einem:1,einer:1,zwei:2,drei:3,vier:4,funf:5,fuenf:5,sechs:6,sieben:7,acht:8,neun:9,zehn:10,zwolf:12,zwoelf:12};
+const _DP_ORD={erst:1,zweit:2,dritt:3,viert:4,funft:5,fuenft:5,sechst:6,siebt:7,acht:8};
+function _dpIso(d){ return d.getFullYear()+'-'+String(d.getMonth()+1).padStart(2,'0')+'-'+String(d.getDate()).padStart(2,'0'); }
+function _dpAddWorkdays(d,n){ const r=new Date(d); while(n>0){ r.setDate(r.getDate()+1); const w=r.getDay(); if(w!==0&&w!==6)n--; } return r; }
+// Geschoss-Schlüssel aus einem beliebigen Text: "2. OG", "2.OG", "OG 2", "Erdgeschoss" → {t:'og',n:2}
+function _dpFloorKey(s){
+  const f=_dpFold(s).replace(/\s+/g,' ').trim(); let m;
+  if(/^(eg|erdgeschoss|parterre|hochparterre)$/.test(f))return 'eg';
+  if(/^(dg|dachgeschoss|estrich)$/.test(f))return 'dg';
+  if(/^attika(geschoss)?$/.test(f))return 'attika';
+  if((m=f.match(/^(\d)\s*\.?\s*(og|obergeschoss|stock|etage)$/))||(m=f.match(/^(og|obergeschoss)\s*(\d)$/)))return (m[1].match(/\d/)?m[1]:m[2])+'og';
+  if((m=f.match(/^(\d)\s*\.?\s*(ug|untergeschoss)$/))||(m=f.match(/^(ug|untergeschoss)\s*(\d)$/)))return (m[1].match(/\d/)?m[1]:m[2])+'ug';
+  if(/^(ug|untergeschoss|keller|kellergeschoss)$/.test(f))return '1ug';
+  if(/^(og|obergeschoss)$/.test(f))return 'og';
+  if(/^(tg|tiefgarage)$/.test(f))return 'tg';
+  return f;
+}
+function parseDefectSpeech(text,ctx){
+  ctx=ctx||{};
+  const raw=String(text||'');
+  const T=_dpFold(raw);
+  const today=ctx.today?new Date(ctx.today):new Date(); today.setHours(12,0,0,0);
+  const res={title:'',floor:'',room:'',trade:'',assignee:'',assigneeName:'',due:'',matched:[]};
+  if(!T.trim())return res;
+  const cut=[]; // Bereiche [a,b], die für den Titel entfernt werden
+  const taken=(a,b)=>cut.some(([x,y])=>a<y&&b>x);
+  const addCut=(a,b)=>{ if(b>a)cut.push([a,b]); };
+  // Erster Treffer eines Regex (global) ausserhalb bereits belegter Bereiche
+  const find=(rx,from)=>{ const g=new RegExp(rx.source,rx.flags.includes('g')?rx.flags:rx.flags+'g'); g.lastIndex=from||0; let m; while((m=g.exec(T))){ if(!taken(m.index,m.index+m[0].length))return m; if(!m[0].length)g.lastIndex++; } return null; };
+
+  /* --- Wohnung ("Wohnung 3.2", "Whg 12") --- */
+  let wohnung='';
+  { const m=find(/\b(?:wohnung|whg)\.?\s*(?:nr\.?\s*)?(\d{1,3}(?:\.\d{1,3})?[a-z]?)\b/);
+    if(m){ wohnung='Whg '+m[1]; addCut(m.index,m.index+m[0].length); } }
+
+  /* --- Termin --- */
+  const dueRx=[];
+  const addDays=n=>{ const d=new Date(today); d.setDate(d.getDate()+n); return d; };
+  const pre='(?:(?:bis|spatestens|spaetestens|per|auf|am|zum|bis zum|bis am|termin)\\s+)*';
+  const tryDue=(rx,fn)=>{ if(res.due)return; const m=find(new RegExp(pre+rx.source)); if(!m)return; const d=fn(m); if(d&&!isNaN(d)){ res.due=_dpIso(d); addCut(m.index,m.index+m[0].length); } };
+  // 15.12. / 15.12.2026 / 15.12.26 / "bis 15.12"
+  tryDue(/\b(\d{1,2})\.\s?(\d{1,2})\.(?:\s?(\d{4}|\d{2})\b)?|(?:\bbis|\bper|\bam)\s+(\d{1,2})\.(\d{1,2})\b(?!\.\d)/,m=>{
+    const g=m[0].match(/(\d{1,2})\.\s?(\d{1,2})(?:\.\s?(\d{4}|\d{2})\b)?/); if(!g)return null;
+    const dd=+g[1],mm=+g[2]; if(dd<1||dd>31||mm<1||mm>12)return null;
+    let y=g[3]?(+g[3]<100?2000+(+g[3]):+g[3]):today.getFullYear();
+    let d=new Date(y,mm-1,dd,12); if(!g[3]&&d<today)d=new Date(y+1,mm-1,dd,12); return d; });
+  // 15. Dezember (2026)
+  tryDue(new RegExp('\\b(\\d{1,2})\\.?\\s*('+Object.keys(_DP_MONTHS).sort((a,b)=>b.length-a.length).join('|')+')\\b\\.?(?:\\s*(\\d{4}))?'),m=>{
+    const g=m[0].match(/(\d{1,2})\.?\s*([a-z]+)\.?(?:\s*(\d{4}))?/); const mm=_DP_MONTHS[g[2]]; const dd=+g[1]; if(!mm||dd<1||dd>31)return null;
+    const y=g[3]?+g[3]:today.getFullYear(); let d=new Date(y,mm-1,dd,12); if(!g[3]&&d<today)d=new Date(y+1,mm-1,dd,12); return d; });
+  // in / innert / innerhalb (von) 2 Wochen | 3 Tagen | 1 Monat
+  tryDue(/\b(?:in|innert|innerhalb(?:\s+von)?)\s+(\d{1,3}|ein|eine|einen|einem|einer|zwei|drei|vier|funf|fuenf|sechs|sieben|acht|neun|zehn|zwolf|zwoelf)\s+(arbeitstag(?:en|e)?|tag(?:en|e)?|woche(?:n)?|monat(?:en|e)?)\b/,m=>{
+    const g=m[0].match(/(?:in|innert|innerhalb(?:\s+von)?)\s+(\S+)\s+(\S+)/); const n=/^\d/.test(g[1])?+g[1]:_DP_NUMW[g[1]]; if(!n)return null;
+    if(/^arbeitstag/.test(g[2]))return _dpAddWorkdays(today,n);
+    if(/^tag/.test(g[2]))return addDays(n);
+    if(/^woche/.test(g[2]))return addDays(7*n);
+    const d=new Date(today); d.setMonth(d.getMonth()+n); return d; });
+  // Ende (nächster) Woche / Ende (nächsten) Monat
+  tryDue(/\bende\s+(?:der\s+|dieser\s+|diese\s+)?(nachste[nr]?\s+|naechste[nr]?\s+|kommende[nr]?\s+)?woche\b/,m=>{
+    const next=/nachst|naechst|kommend/.test(m[0]); const diff=(5-today.getDay()+7)%7; const d=addDays(diff); if(next)d.setDate(d.getDate()+7); return d; });
+  tryDue(/\b(?:ende|ende des|ende vom)\s+(nachste[nr]?\s+|naechste[nr]?\s+|kommende[nr]?\s+)?monat(?:s|es)?\b/,m=>{
+    const next=/nachst|naechst|kommend/.test(m[0]); return new Date(today.getFullYear(),today.getMonth()+(next?2:1),0,12); });
+  tryDue(/\b(?:nachste|naechste|kommende)\s+woche\b/,()=>{ const w=today.getDay(); return addDays(((1-w+7)%7)||7); });
+  // Wochentage: nächster solcher Tag (heute zählt nicht)
+  tryDue(new RegExp('\\b(?:(?:nachste[nrms]?|naechste[nrms]?|kommende[nrms]?|diese[nrms]?)\\s+)?('+_DP_WEEKDAYS.join('|')+')\\b'),m=>{
+    const wd=_DP_WEEKDAYS.findIndex(w=>m[0].includes(w)); let diff=(wd-today.getDay()+7)%7; if(diff===0)diff=7; return addDays(diff); });
+  tryDue(/\bubermorgen\b/,()=>addDays(2));
+  tryDue(/\bmorgen\b/,m=>/\b(?:am|den|jeden|heute)\s+morgen$/.test(T.slice(0,m.index+m[0].length))?null:addDays(1));
+  tryDue(/\bheute\b/,()=>addDays(0));
+  tryDue(/\b(?:sofort|dringend|umgehend|asap|subito|so schnell wie moglich|schnellstmoglich)\b/,()=>_dpAddWorkdays(today,2));
+  if(res.due)res.matched.push('Termin');
+
+  /* --- Geschoss --- */
+  let floorKey='',floorM=null;
+  { let m;
+    if((m=find(/\b(\d)\s*\.?\s*(og|obergeschoss|stock|stockwerk|etage|ug|untergeschoss)\b/))){ floorM=m; floorKey=m[1]+(/u/.test(m[2][0])?'ug':'og'); }
+    else if((m=find(/\b(erst|zweit|dritt|viert|funft|fuenft|sechst|siebt)e[nrms]?\s+(og|obergeschoss|stock|stockwerk|etage|ug|untergeschoss)\b/))){ floorM=m; floorKey=_DP_ORD[m[1]]+(/^u/.test(m[2])?'ug':'og'); }
+    else if((m=find(/\b(og|ug|obergeschoss|untergeschoss)\s*(\d)\b(?!\.\d)/))){ floorM=m; floorKey=m[2]+(/^u/.test(m[1])?'ug':'og'); }
+    else if((m=find(/\b(eg|erdgeschoss|parterre|hochparterre)\b/))){ floorM=m; floorKey='eg'; }
+    else if((m=find(/\b(dg|dachgeschoss)\b/))){ floorM=m; floorKey='dg'; }
+    else if((m=find(/\battika(?:geschoss)?\b/))){ floorM=m; floorKey='attika'; }
+    else if((m=find(/\b(ug|untergeschoss|kellergeschoss)\b/))){ floorM=m; floorKey='1ug'; }
+    else if((m=find(/\b(og|obergeschoss)\b/))){ floorM=m; floorKey='og'; }
+    if(floorM)addCut(floorM.index,floorM.index+floorM[0].length);
+  }
+  // Keller / Tiefgarage zählen als Geschoss (UG), sofern sonst keines genannt ist – der Raum bleibt zusätzlich
+  if(!floorKey){ if(/\btiefgarage\b|\bkeller\b/.test(T))floorKey=(/\btiefgarage\b/.test(T)&&(ctx.floors||[]).some(f=>_dpFloorKey(f)==='tg'))?'tg':'1ug'; }
+  if(floorKey){
+    const known=(ctx.floors||[]).filter(Boolean); const cnt={};
+    known.forEach(f=>{ if(_dpFloorKey(f)===floorKey)cnt[f]=(cnt[f]||0)+1; });
+    const best=Object.keys(cnt).sort((a,b)=>cnt[b]-cnt[a])[0];
+    const canon=k=>{ if(k==='eg')return 'EG'; if(k==='dg')return 'Dachgeschoss'; if(k==='attika')return 'Attika'; if(k==='tg')return 'Tiefgarage'; if(k==='og')return 'OG';
+      const n=k.match(/^(\d)(og|ug)$/); if(n)return n[2]==='ug'?(n[1]==='1'?'UG':n[1]+'. UG'):n[1]+'. OG'; return k; };
+    res.floor=best||canon(floorKey); res.matched.push('Geschoss');
+  }
+
+  /* --- Firma --- */
+  const contacts=(ctx.contacts||[]).filter(c=>c&&c.company);
+  const roomWords=new Set(_DP_ROOMS.map(r=>_dpFold(r)));
+  let firm=null,firmM=null,firmScore=0;
+  contacts.forEach(c=>{
+    const words=String(c.company).split(/[\s,]+/).filter(w=>w&&!_DP_LEGAL.test(w)&&!/^[&+\-.]$/.test(w));
+    const full=words.join(' '); let m=null,score=0;
+    const fr=_dpNameRx(full);
+    if(fr&&(m=find(new RegExp('\\b'+fr+'\\b')))) score=10+full.length;
+    if(!m){
+      const mark=words.find(w=>_dpFold(w).length>=4&&!_DP_GENERIC.has(_dpFold(w))&&!/^\d/.test(w));
+      if(mark){
+        const fw=_dpFold(mark); const legalAfter='(?:\\s+(?:ag|gmbh|sa|kg|&\\s*co|und\\s+co))';
+        // Markantes Wort, das auch ein Raum/Ort ist (z.B. Firma "Keller"), nur mit Rechtsform oder "Firma" davor
+        const needCtx=roomWords.has(fw)||/^(keller|estrich|bad|lift|garage)$/.test(fw);
+        const rx=needCtx?new RegExp('\\b(?:firma\\s+'+_dpNameRx(mark)+'|'+_dpNameRx(mark)+legalAfter+')\\b'):new RegExp('\\b'+_dpNameRx(mark)+'\\b'+legalAfter+'?');
+        if((m=find(rx))) score=5+mark.length;
+      }
+    }
+    if(!m&&c.contact){ // Ansprechperson (Nachname)
+      const last=String(c.contact).trim().split(/\s+/).pop()||'';
+      if(_dpFold(last).length>=4&&!roomWords.has(_dpFold(last))&&(m=find(new RegExp('\\b(?:herr|frau)?\\s*'+_dpNameRx(last)+'\\b')))) score=3;
+    }
+    if(m&&score>firmScore){ firm=c; firmM=m; firmScore=score; }
+    else if(m&&score===firmScore&&firm&&firm!==c) firm='ambig';
+  });
+  if(firm==='ambig'){ firm=null; firmM=null; }
+  if(firmM){ // Rechtsform direkt danach mitentfernen
+    let end=firmM.index+firmM[0].length; const tail=T.slice(end).match(/^\s+(?:ag|gmbh|sa|kg|&\s*co|und\s+co)\b/); if(tail)end+=tail[0].length;
+    let start=firmM.index; const head=T.slice(0,start).match(/\b(?:firma|fa\.?|herr|frau)\s*$/); if(head)start-=head[0].length;
+    addCut(start,end);
+  }
+
+  /* --- Gewerk --- */
+  let trade=null;
+  { let best=null;
+    _DP_TRADES.forEach(t=>{ const m=find(t.person); if(m&&(!best||m.index<best.m.index))best={t,m,p:true}; });
+    if(best){ addCut(best.m.index,best.m.index+best.m[0].length); }
+    else _DP_TRADES.forEach(t=>{ const m=find(t.rx); if(m&&(!best||m.index<best.m.index))best={t,m,p:false}; });
+    if(best)trade=best.t;
+  }
+  const bkpNum=s=>String(s||'').trim().split(/\s+/)[0];
+  const hasTrade=(c,t)=>{ const n=bkpNum(c.bkp||c.trade); if(n&&/^\d/.test(n)&&t.bkp.some(b=>n===b||n.startsWith(b+'.')))return true;
+    const txt=_dpFold((c.trade||'')+' '+(c.bkp||'')+' '+c.company); return t.kw.some(k=>txt.includes(k)); };
+  if(!firm&&trade){ const list=contacts.filter(c=>hasTrade(c,trade)); if(list.length===1)firm=list[0]; }
+  if(firm){ res.assignee=firm.id; res.assigneeName=firm.company; res.matched.push('Firma'); }
+
+  // Feld Gewerk/BKP: BKP der Firma, sonst passender Eintrag der Projekt-BKP-Liste
+  const bkpList=ctx.bkpList||[];
+  if(firm&&(firm.bkp||(firm.trade&&/^\d/.test(firm.trade)))){
+    // Nur Nummer (z.B. '285') → vollen Katalogtext nehmen, damit das Feld einheitlich ist
+    const num=String(firm.bkp||firm.trade).trim();
+    const full=(ctx&&Array.isArray(ctx.bkpList)?ctx.bkpList:[]).find(x=>String(x).split(' ')[0]===num);
+    res.trade=full||num;
+  }
+  else if(trade){
+    let e=null; for(const b of trade.bkp){ e=bkpList.find(x=>bkpNum(x)===b); if(e)break; }
+    if(!e)e=bkpList.find(x=>trade.kw.some(k=>_dpFold(x).includes(k)));
+    if(!e&&typeof BKP_CRB2017!=='undefined'){ const r=BKP_CRB2017.find(x=>x[0]===trade.bkp[0]); if(r)e=r[0]+' '+r[1]; }
+    res.trade=e||'';
+  } else if(firm&&firm.trade) res.trade=firm.trade;
+  if(res.trade)res.matched.push('Gewerk');
+
+  /* --- Raum --- */
+  let room='';
+  { const cands=[...new Set((ctx.rooms||[]).map(r=>String(r||'').trim()).filter(r=>r.length>=2))].sort((a,b)=>b.length-a.length);
+    const tryRoom=name=>{ const rx=_dpNameRx(name); if(!rx)return false;
+      const m=find(new RegExp('\\b'+rx+'\\s+(\\d{1,2}(?:\\.\\d{1,3})?)\\b(?!\\s*\\.?\\s*(?:og|ug|stock|obergeschoss|untergeschoss|etage))'))||find(new RegExp('\\b'+rx+'\\b'));
+      if(!m)return false; room=name+(m[1]&&!/\d/.test(name)?' '+m[1]:''); addCut(m.index,m.index+m[0].length); return true; };
+    if(!cands.some(tryRoom))_DP_ROOMS.some(tryRoom);
+    // Raumnummer allein ("Raum 1.12")
+    if(!room){ const m=find(/\b(?:raum|zimmer|zi\.?)\s*(?:nr\.?\s*)?(\d{1,2}(?:\.\d{1,3})?)\b/); if(m){ room='Raum '+m[1]; addCut(m.index,m.index+m[0].length); } }
+  }
+  if(wohnung)room=room?wohnung+', '+room:wohnung;
+  if(room){ res.room=room; res.matched.push('Raum'); }
+
+  /* --- Titel: erster Satz ohne erkannte Teile und Füllwörter --- */
+  // Präpositionen direkt vor einem entfernten Teil mitentfernen ("im Bad", "bis Freitag", "in der Küche")
+  cut.sort((a,b)=>a[0]-b[0]);
+  cut.forEach(c=>{ const m=T.slice(0,c[0]).match(/(?:\b(?:im|in|in der|in dem|in den|auf|auf dem|auf der|beim|bei|bei der|am|an|an der|vom|von|von der|bis|bis zum|bis am|zum|zur|per|fur|spatestens|ca\.?|durch|dem|der|die|den)\s+)+$/); if(m)c[0]-=m[0].length; });
+  let s=''; let last=0;
+  cut.forEach(([a,b])=>{ if(a>last)s+=raw.slice(last,a)+' '; last=Math.max(last,b); });
+  s+=raw.slice(last);
+  // Füllwörter – eigene Wortgrenzen, weil \b in JS Umlaute nicht als Buchstaben kennt
+  const L='a-zA-ZäöüÄÖÜßéèà';
+  s=s.replace(new RegExp('(^|[^'+L+'])(?:bitte|also|äh+m?|ähm|hm+|halt|mal|eben|quasi|irgendwie|gell|okay|ok|soll|sollte|sollen|muss|müssen|möge|noch|ja|nun|dann|und zwar|schnell)(?=$|[^'+L+'])','gi'),'$1 ');
+  s=s.replace(/\s*\n+\s*/g,'. ').replace(/\s+([,.;:!?])/g,'$1').replace(/([,;:])(?:\s*[,;:])+/g,'$1').replace(/\s+/g,' ').trim();
+  // Erster Satz: Satzende-Zeichen, nicht nach Ziffer ("2. OG", "15.12.")
+  let first=s; for(let i=0;i<s.length;i++){ const ch=s[i]; if((ch==='.'||ch==='!'||ch==='?'||ch==='\n')&&!(ch==='.'&&/\d/.test(s[i-1]||''))&&(i===s.length-1||/\s/.test(s[i+1]))){ first=s.slice(0,i); break; } }
+  first=first.replace(/^[\s,.;:\-–]+|[\s,.;:\-–]+$/g,'').replace(/^(?:(?:der|die|das|den|dem|ein|eine|einen|und|im|in|am|bei|ist|sind|hat|wird)\s+)+/i,'').replace(/[\s,;:\-–]+(?:und|oder|im|in|am|bei|bis|der|die|das)$/i,'').trim();
+  if(first.length>60){ first=first.slice(0,60).replace(/\s+\S*$/,'')+'…'; }
+  if(first){ res.title=first.charAt(0).toUpperCase()+first.slice(1); res.matched.unshift('Titel'); }
+  return res;
+}
+// <<< SPRACHE-MANGEL-PARSER
+
+// Knopf "✨ Felder erkennen" neben der Mangel-Beschreibung – unabhängig von der Spracherkennung,
+// funktioniert also auch mit getipptem Text und in Browsern ohne Web Speech API.
+function attachDefectParseButton(labelEl){
+  if(!labelEl)return;
+  const wrap=document.createElement('span');wrap.className='dictate-wrap';
+  wrap.innerHTML=`<button type="button" class="dictate-btn dp-parse-btn" title="Firma, Gewerk, Geschoss, Raum, Termin aus dem Text übernehmen">✨ Felder erkennen</button><a href="#" class="dp-undo hidden" title="Eben erkannte Felder wieder leeren">Rückgängig</a>`;
+  labelEl.appendChild(wrap);
+  wrap.querySelector('.dp-parse-btn').onclick=ev=>{ ev.preventDefault(); _defectRecognizeFields(false); };
+  wrap.querySelector('.dp-undo').onclick=ev=>{ ev.preventDefault(); _defectUndoRecognize(); };
+}
+let _dpLastFill=null,_dpUndoTimer=null;
+// Erkennt Felder aus f-desc und füllt NUR leere Felder. auto=true: nach Diktat, ohne Meldung wenn nichts passt.
+async function _defectRecognizeFields(auto){
+  const desc=document.getElementById('f-desc');
+  if(!desc||!state.defectId)return;
+  const text=desc.value.trim();
+  if(!text){ if(!auto)toast('Zuerst eine Beschreibung eingeben oder diktieren'); return; }
+  const [contacts,defects]=await Promise.all([byProject('contacts'),byProject('defects')]);
+  const r=parseDefectSpeech(text,{contacts,bkpList:getEffectiveBKPFlat(state.projectId),
+    floors:defects.map(x=>x.floor).filter(Boolean),rooms:defects.map(x=>x.room).filter(Boolean)});
+  const map=[['f-title','title','Titel'],['f-assignee','assignee','Firma'],['f-trade','trade','Gewerk'],['f-floor','floor','Geschoss'],['f-room','room','Raum'],['f-due','due','Termin']];
+  const filled=[];
+  map.forEach(([id,key,label])=>{
+    const el=document.getElementById(id); const v=r[key];
+    if(!el||!v||String(el.value||'').trim())return; // nie überschreiben, was schon drinsteht
+    el.value=v; if(el.value!==v){ el.value=''; return; } // z.B. Firma nicht im Auswahlfeld
+    filled.push({id,label,v});
+    el.classList.remove('bv-autofill'); void el.offsetWidth; el.classList.add('bv-autofill');
+    setTimeout(()=>el.classList.remove('bv-autofill'),2600);
+  });
+  if(!filled.length){ if(!auto)toast('Keine Felder erkannt'); return; }
+  const before=await get('defects',state.defectId);
+  const hadDueOrig=!!(before&&before.dueOriginal);
+  await saveDefect(true);
+  _dpLastFill={defectId:state.defectId,fields:filled,hadDueOrig};
+  toast(`${filled.length} ${filled.length===1?'Feld':'Felder'} erkannt: ${filled.map(f=>f.label).join(', ')}`,true);
+  const t=document.getElementById('toast');
+  if(t){ const b=document.createElement('button'); b.type='button'; b.className='toast-undo'; b.textContent='Rückgängig';
+    b.onclick=e=>{ e.stopPropagation(); clearTimeout(toastT); t.className='toast'; _defectUndoRecognize(); };
+    t.appendChild(b); clearTimeout(toastT); toastT=setTimeout(()=>t.className='toast',7000); }
+  const u=document.querySelector('#f-desc-label .dp-undo');
+  if(u){ u.classList.remove('hidden'); clearTimeout(_dpUndoTimer); _dpUndoTimer=setTimeout(()=>u.classList.add('hidden'),20000); }
+}
+// Leert die zuletzt automatisch gefüllten Felder wieder (nur, wenn sie seither nicht geändert wurden).
+async function _defectUndoRecognize(){
+  const L=_dpLastFill; _dpLastFill=null;
+  const u=document.querySelector('#f-desc-label .dp-undo'); if(u)u.classList.add('hidden');
+  if(!L||L.defectId!==state.defectId)return;
+  let n=0;
+  L.fields.forEach(f=>{ const el=document.getElementById(f.id); if(el&&el.value===f.v){ el.value=''; n++; } });
+  if(!n)return;
+  await saveDefect(true);
+  // Beim Füllen automatisch gesetzten "Termin ursprünglich" ebenfalls zurücknehmen
+  const due=L.fields.find(f=>f.id==='f-due');
+  if(due&&!L.hadDueOrig){ const d=await get('defects',L.defectId); if(d&&d.dueOriginal===due.v){ d.dueOriginal=''; await put('defects',d); } }
+  toast('Erkannte Felder zurückgenommen');
+}
+
 async function openDrawer(d){
   const dr=document.getElementById('drawer');if(!dr)return;dr.classList.add('open');
   document.getElementById('dNum').textContent='#'+String(d.num).padStart(3,'0');
@@ -14101,7 +14405,8 @@ async function openDrawer(d){
       await put('defects',dd);openDrawer(dd);toast('Markierung übernommen',true);
     });
   });
-  attachDictateButton(document.getElementById('f-desc-label'),document.getElementById('f-desc'));
+  attachDictateButton(document.getElementById('f-desc-label'),document.getElementById('f-desc'),{onFinal:()=>_defectRecognizeFields(true)});
+  attachDefectParseButton(document.getElementById('f-desc-label'));
   document.getElementById('docAddBtn').onclick=()=>document.getElementById('docFileInput').click();
   document.getElementById('docFileInput').onchange=async e=>{
     const f=e.target.files[0];if(!f)return;
