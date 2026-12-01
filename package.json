@@ -1,6 +1,6 @@
 {
   "name": "bauview-desktop",
-  "version": "1.22.1",
+  "version": "1.22.2",
   "description": "BauView – Bau-Management-Werkzeug (Desktop-Version)",
   "main": "src/main.js",
   "author": "Serdar Yavuz",
