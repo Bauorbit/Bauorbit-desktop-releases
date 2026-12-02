@@ -46,7 +46,7 @@
     const addL = (z, poly, extra) => { z = Math.round(z * 100) / 100; let L = lvMap.find(l => Math.abs(l.z - z) < 0.05); if (!L) { L = { z, polys: [], h: v.fh }; lvMap.push(L); } L.polys.push(poly); Object.assign(L, extra || {}); if (extra && extra.roof) (L.roofPolys = L.roofPolys || []).push(poly); return L; };
     for (const p of v.parts) {
       for (let f = 0; f < p.nf; f++) addL(p.base - base0 + f * v.fh, toLocal(p.poly), p.attika ? { attika: true } : null);
-      if (p.roof) addL(p.base - base0 + p.nf * v.fh, toLocal(p.poly), { roof: { ...p.roof }, h: (p.roof.kn || 1) + roofRiseLocal(p) });
+      if (p.roof) addL(p.base - base0 + p.nf * v.fh, toLocal(p.poly), { roof: { ...p.roof }, h: (p.roof.kn ?? 1) + roofRiseLocal(p) });
     }
     lvMap.sort((a, b) => a.z - b.z);
     const plan = { levels: [], walls: [], openings: [], rooms: [], furniture: [] };
@@ -76,7 +76,7 @@
   /** Dachhöhe über DG-Boden an lokalem Punkt (Steildach) */
   function roofHeightAt(level, pt) {
     if (!level.roof || !level.roofRects) return level.h;
-    const tan = Math.tan((level.roof.pitch || 30) * Math.PI / 180); const kn = level.roof.kn || 1; let best = -Infinity;
+    const tan = Math.tan((level.roof.pitch || 30) * Math.PI / 180); const kn = level.roof.kn ?? 1; let best = -Infinity;
     for (const r of level.roofRects) {
       const [x0, y0, x1, y1] = r; if (pt[0] < x0 - 0.4 || pt[0] > x1 + 0.4 || pt[1] < y0 - 0.4 || pt[1] > y1 + 0.4) continue;
       const alongX = (x1 - x0) >= (y1 - y0); // First parallel zur langen Seite
@@ -84,7 +84,7 @@
       const h = level.roof.type === 'pult' ? kn + Math.max(0, Math.min(span, d)) * tan : kn + (span / 2 - Math.abs(Math.max(0, Math.min(span, d)) - span / 2)) * tan;
       best = Math.max(best, h);
     }
-    return best === -Infinity ? (level.roof.kn || 1) : best;
+    return best === -Infinity ? (level.roof.kn ?? 1) : best;
   }
 
   /* ================= Editor ================= */

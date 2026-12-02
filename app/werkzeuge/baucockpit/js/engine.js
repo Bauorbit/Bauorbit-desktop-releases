@@ -3,13 +3,16 @@
   const { G, terrainAt } = Geo;
 
   /* ---------- Zonen-Vorlagen Kanton St. Gallen (PBG SG, Begriffe IVHB-nah) ----------
-     Musterwerte – IMMER gegen das kommunale Baureglement / Zonenplan prüfen und anpassen. */
+     Musterwerte – IMMER gegen das kommunale Baureglement / Zonenplan prüfen und anpassen.
+     Das PBG (Art. 79, 87, 87a) kennt als Nutzungsziffern nur Baumassen- und Grünflächenziffer. ÜZ, AZ und Vollgeschosszahl
+     stammen aus dem alten BauG und gelten nur, solange das Baureglement nicht angepasst ist (Art. 175a PBG). */
   const ZONES_SG = [
-    { key: 'W1', name: 'Wohnzone W1', uez: 0.30, bmz: 1.6, gfz: 0.40, ga: 4.0, gh: 8.0, fh: 6.5, gl: 25, vg: 1, note: 'Muster' },
-    { key: 'W2', name: 'Wohnzone W2', uez: 0.30, bmz: 2.2, gfz: 0.35, ga: 5.0, gh: 10.5, fh: 8.0, gl: 30, vg: 2, note: 'Muster' },
-    { key: 'W3', name: 'Wohnzone W3', uez: 0.35, bmz: 3.2, gfz: 0.30, ga: 6.0, gh: 13.5, fh: 11.0, gl: 40, vg: 3, note: 'Muster' },
-    { key: 'WG2', name: 'Wohn-/Gewerbezone WG2', uez: 0.35, bmz: 2.6, gfz: 0.25, ga: 5.0, gh: 11.0, fh: 8.5, gl: 35, vg: 2, note: 'Muster' },
-    { key: 'WG3', name: 'Wohn-/Gewerbezone WG3', uez: 0.40, bmz: 3.6, gfz: 0.20, ga: 6.0, gh: 14.0, fh: 11.5, gl: 45, vg: 3, note: 'Muster' },
+    { key: 'W1', name: 'Wohnzone W1', uez: null, bmz: 1.6, gfz: 0.40, ga: 4.0, gh: 8.0, fh: 6.5, gl: 25, vg: 1, note: 'Muster' },
+    { key: 'W2', name: 'Wohnzone W2', uez: null, bmz: 2.2, gfz: 0.35, ga: 5.0, gh: 10.5, fh: 8.0, gl: 30, vg: 2, note: 'Muster' },
+    { key: 'W3', name: 'Wohnzone W3', uez: null, bmz: 3.2, gfz: 0.30, ga: 6.0, gh: 13.5, fh: 11.0, gl: 40, vg: 3, note: 'Muster' },
+    { key: 'W4', name: 'Wohnzone W4', uez: null, bmz: 4.2, gfz: 0.30, ga: 7.0, gh: 16.5, fh: 14.0, gl: 45, vg: 4, note: 'Muster' },
+    { key: 'WG2', name: 'Wohn-/Gewerbezone WG2', uez: null, bmz: 2.6, gfz: 0.25, ga: 5.0, gh: 11.0, fh: 8.5, gl: 35, vg: 2, note: 'Muster' },
+    { key: 'WG3', name: 'Wohn-/Gewerbezone WG3', uez: null, bmz: 3.6, gfz: 0.20, ga: 6.0, gh: 14.0, fh: 11.5, gl: 45, vg: 3, note: 'Muster' },
     { key: 'K', name: 'Kernzone', uez: null, bmz: null, gfz: null, ga: 4.0, gh: 13.0, fh: 10.0, gl: 35, vg: 3, note: 'Muster – Einordnung/Ortsbild massgebend' },
     { key: 'M', name: 'Manuell (eigene Werte)', uez: null, bmz: null, gfz: null, ga: 4.0, gh: 12.0, fh: 9.0, gl: 30, vg: 2, note: 'Manuell' }
   ];
@@ -20,6 +23,7 @@
     { key: 'B-W1', name: 'Wohnzone W1 (BauG)', system: 'BauG', vg: 1, az: 0.40, gaKlein: 4, gaGross: 6, gbh: 5.0, firsth: 9.0, gl: 25, note: 'Muster altes BauG' },
     { key: 'B-W2', name: 'Wohnzone W2 (BauG)', system: 'BauG', vg: 2, az: 0.50, gaKlein: 4, gaGross: 7, gbh: 7.5, firsth: 11.5, gl: 30, note: 'Muster altes BauG' },
     { key: 'B-W3', name: 'Wohnzone W3 (BauG)', system: 'BauG', vg: 3, az: 0.65, gaKlein: 5, gaGross: 9, gbh: 10.5, firsth: 14.0, gl: 40, note: 'Muster altes BauG' },
+    { key: 'B-W4', name: 'Wohnzone W4 (BauG)', system: 'BauG', vg: 4, az: 0.75, gaKlein: 6, gaGross: 12, gbh: 13.0, firsth: 16.5, gl: 45, note: 'Muster altes BauG' },
     { key: 'B-WG2', name: 'Wohn-/Gewerbezone WG2 (BauG)', system: 'BauG', vg: 2, az: 0.55, gaKlein: 4, gaGross: 7, gbh: 7.5, firsth: 12.0, gl: 35, note: 'Muster altes BauG' },
     { key: 'B-WG3', name: 'Wohn-/Gewerbezone WG3 (BauG)', system: 'BauG', vg: 3, az: 0.70, gaKlein: 5, gaGross: 8, gbh: 10.5, firsth: 14.0, gl: 40, note: 'Muster altes BauG' },
     { key: 'B-K', name: 'Kernzone (BauG)', system: 'BauG', vg: 3, az: null, gaKlein: 4, gaGross: 4, gbh: 10.0, firsth: 14.0, gl: 40, note: 'Muster – Einordnung massgebend' },
@@ -27,19 +31,19 @@
   ];
   /** Gemeindebibliothek (BFS-Nr.) – Werte aus Baureglementen, Quelle angegeben. Erweiterbar über «Als Zonenvorlage speichern». */
   const MUNI = {
-    3408: { name: 'Uzwil', system: 'BauG', source: 'Baureglement Uzwil inkl. Änderung 2022, Art. 31 (Grundmasse) – Spaltenzuordnung am Original prüfen', url: 'https://www.uzwil.ch/gemeinde/news/oeffentliche-auflagen/2023/2023-03-10_baureglement-inkl.-aenderung-2022-version-fuer-referendum.pdf',
-      mlz: { from: 20, f: 0.25, max: 6 }, kn: 0.9, ugMax: 1.2,
+    3408: { name: 'Uzwil', system: 'BauG', source: 'Baureglement Uzwil inkl. Änderung 2022, Art. 31 (Grundmasse), Fassung für das Referendum – Rechtskraft prüfen', url: 'https://www.uzwil.ch/gemeinde/news/oeffentliche-auflagen/2023/2023-03-10_baureglement-inkl.-aenderung-2022-version-fuer-referendum.pdf',
+      mlz: { from: 20, f: 0.25, max: 6 }, knMax: 0.9,
       zones: {
         WL: { name: 'Wohnzone Landhäuser WL', vg: 2, az: 0.15, gaKlein: 4, gaGross: 4, gbh: 7.5, firsth: 12.25, gl: 35 },
         WE: { name: 'Wohnzone Ein-/Zweifamilienhäuser WE', vg: 2, az: null, gaKlein: 4, gaGross: 8, gbh: 7.5, firsth: 12.25, gl: 28 },
         W2: { name: 'Wohnzone W2', vg: 2, az: 0.55, gaKlein: 4, gaGross: 8, gbh: 7.5, firsth: 12.25, gl: 35 }, WG2: { name: 'Wohn-/Gewerbezone WG2', vg: 2, az: 0.55, gaKlein: 4, gaGross: 8, gbh: 7.5, firsth: 12.25, gl: 35 },
         W3: { name: 'Wohnzone W3', vg: 3, az: 0.65, gaKlein: 5, gaGross: 10, gbh: 10.25, firsth: 13.75, gl: 40 }, WG3: { name: 'Wohn-/Gewerbezone WG3', vg: 3, az: 0.65, gaKlein: 5, gaGross: 10, gbh: 10.25, firsth: 13.75, gl: 40 },
         W4: { name: 'Wohnzone W4', vg: 4, az: 0.75, gaKlein: 6, gaGross: 12, gbh: 13.0, firsth: 16.5, gl: 45 }, WG4: { name: 'Wohn-/Gewerbezone WG4', vg: 4, az: 0.75, gaKlein: 6, gaGross: 12, gbh: 13.0, firsth: 16.5, gl: 45 },
-        GI: { name: 'Gewerbe-Industriezone GI', vg: 4, az: null, gaKlein: 5, gaGross: 5, gbh: 16.5, firsth: 16.5, gl: 999 }, I: { name: 'Industriezone I', vg: 9, az: null, gaKlein: 5, gaGross: 5, gbh: 25, firsth: 25, gl: 999 },
-        DK: { name: 'Dorfkernzone DK', vg: 3, az: null, gaKlein: 5, gaGross: 5, gbh: 10.0, firsth: 14.0, gl: 40 }, KB: { name: 'Kernzone Bestand KB', vg: 3, az: null, gaKlein: 4, gaGross: 4, gbh: 10.0, firsth: 14.0, gl: 40 },
-        KE: { name: 'Kernzone Entwicklung KE', vg: 5, az: null, gaKlein: 4, gaGross: 6, gbh: 15.75, firsth: 19.25, gl: 60 }
+        GI: { name: 'Gewerbe-Industriezone GI', vg: 4, az: null, gaKlein: 5, gaGross: 5, gbh: 16.5, firsth: 16.5, gl: null, mlz: null, note: 'Grenzabstand gegenüber Wohnzonen +7 m, gegenüber WG-Zonen +3 m' }, I: { name: 'Industriezone I', vg: null, az: null, gaKlein: 5, gaGross: 5, gbh: 25, firsth: 25, gl: null, mlz: null, note: 'Grenzabstand gegenüber Wohnzonen +7 m, gegenüber WG-Zonen +3 m' },
+        DK: { name: 'Dorfkernzone DK', vg: null, az: null, gaKlein: 5, gaGross: 5, gbh: null, firsth: null, gl: null, mlz: null, note: 'Höhe, Länge und Geschosse ohne Mass im Reglement – Einordnung massgebend' }, KB: { name: 'Kernzone Bestand KB', vg: null, az: null, gaKlein: 4, gaGross: 4, gbh: null, firsth: null, gl: null, mlz: null, note: 'Höhe, Länge und Geschosse ohne Mass im Reglement – Einordnung massgebend' },
+        KE: { name: 'Kernzone Entwicklung KE', vg: 5, az: null, gaKlein: 4, gaGross: 6, gbh: 15.75, firsth: 19.25, gl: null, mlz: null, note: 'Mehrlängenzuschlag nur gegenüber anderen Bauzonen' }
       } },
-    3443: { name: 'Gossau', system: 'BauG', source: 'Baureglement Gossau 1994 mit Nachträgen bis 2011, Art. 22 (Tabelle der Grundmasse; AZ-Artikel seit 1.10.2017 nicht mehr anwendbar)', url: 'https://oereblex.sg.ch/api/attachments/16666',
+    3443: { name: 'Gossau', system: 'BauG', source: 'Baureglement Gossau 1994 mit Nachträgen bis 2011, Art. 22 (Tabelle der Grundmasse); AZ gilt nach Art. 175a PBG bis zur Anpassung des Reglements weiter', url: 'https://oereblex.sg.ch/api/attachments/16666', mlz: { from: 20, f: 0.25, max: 6 },
       zones: {
         WE: { name: 'Wohnzone WE', vg: 2, az: 0.4, gaKlein: 4, gaGross: 8, gbh: 6.5, firsth: 9.0, gl: 38, gt: 14 },
         W2: { name: 'Wohnzone W2', vg: 2, az: 0.5, gaKlein: 4.5, gaGross: 9, gbh: 7.5, firsth: 11.0, gl: 38, gt: 14 },
@@ -48,33 +52,36 @@
         WG2: { name: 'Wohn-/Gewerbezone WG2', vg: 2, az: 0.5, gaKlein: 4.5, gaGross: 9, gbh: 7.5, firsth: 11.0, gl: 38, gt: 20 },
         WG3: { name: 'Wohn-/Gewerbezone WG3', vg: 3, az: 0.65, gaKlein: 5, gaGross: 10, gbh: 10.2, firsth: 14.2, gl: 45, gt: 20 },
         WG4: { name: 'Wohn-/Gewerbezone WG4', vg: 4, az: 0.8, gaKlein: 6, gaGross: 12, gbh: 13.0, firsth: 17.0, gl: 45, gt: 20 },
-        DK: { name: 'Dorfkernzone DK', vg: 2, az: null, gaKlein: 4, gaGross: 8, gbh: 7.5, firsth: 13.0, gl: 38, gt: 20 }
+        K: { name: 'Kernzone K (übriger Teil)', vg: 3, az: 0.9, gaKlein: 4, gaGross: 4, gbh: 13.0, firsth: 17.0, gl: 45, gt: 20, note: 'AZ nicht beschränkt bei 25–75 % Gewerbeanteil; Gebäudetiefe 14 m bei reinen Wohnbauten; geschützter Teil Kg separat prüfen' },
+        GI: { name: 'Gewerbe-Industrie-Zone GI', vg: null, az: null, gaKlein: 5, gaGross: 5, gbh: 15.0, firsth: 19.0, gl: null, mlz: null, note: 'Grenzabstand gegenüber anderen Zonen 8 m' },
+        I: { name: 'Industriezone I', vg: null, az: null, gaKlein: 4, gaGross: 4, gbh: null, firsth: null, gl: null, mlz: null, note: 'Grenzabstand gegenüber anderen Zonen 8 m' },
+        DK: { name: 'Dorfkernzone DK', vg: 2, az: null, gaKlein: 4, gaGross: 8, gbh: 7.5, firsth: 13.0, gl: 38, gt: 20, mlz: { from: 15, f: 0.25, max: 4 }, note: 'Flachdach nur für An- und Nebenbauten' }
       } },
-    3213: { name: 'Goldach', system: 'BauG', source: 'Baureglement Goldach, Fassung 1.7.2023, Art. 6 (Wohn- und WG-Zonen)', url: 'https://oereblex.sg.ch/api/attachments/18205',
+    3213: { name: 'Goldach', system: 'BauG', source: 'Baureglement Goldach, Fassung 1.7.2023, Art. 6 (Wohn- und WG-Zonen)', url: 'https://oereblex.sg.ch/api/attachments/18205', mlz: null,
       zones: {
         W2a: { name: 'Wohnzone W2a', vg: 2, az: 0.45, gaKlein: 5, gaGross: 8, gbh: 7.0, firsth: 11.0, gl: 30 },
         W2b: { name: 'Wohnzone W2b', vg: 2, az: 0.55, gaKlein: 5, gaGross: 10, gbh: 7.5, firsth: 11.5, gl: 35 },
         W3: { name: 'Wohnzone W3', vg: 3, az: 0.70, gaKlein: 6, gaGross: 12, gbh: 10.0, firsth: 14.0, gl: 50 },
         W4: { name: 'Wohnzone W4', vg: 4, az: 0.90, gaKlein: 7, gaGross: 14, gbh: 12.5, firsth: 16.5, gl: 50 },
-        WG2: { name: 'Wohn-/Gewerbezone WG2', vg: 2, az: null, gaKlein: 5, gaGross: 10, gbh: 7.5, firsth: 11.5, gl: 50 },
-        WG3: { name: 'Wohn-/Gewerbezone WG3', vg: 3, az: null, gaKlein: 6, gaGross: 12, gbh: 10.0, firsth: 14.0, gl: 50 },
-        WG4: { name: 'Wohn-/Gewerbezone WG4', vg: 4, az: null, gaKlein: 7, gaGross: 14, gbh: 12.5, firsth: 16.5, gl: 50 }
+        WG2: { name: 'Wohn-/Gewerbezone WG2', vg: 2, az: 0.55, gaKlein: 5, gaGross: 10, gbh: 7.5, firsth: 11.5, gl: 50, note: 'AZ 0.60 bzw. 0.70 bei mind. einem Vollgeschoss Gewerbe bzw. reinem Gewerbebau' },
+        WG3: { name: 'Wohn-/Gewerbezone WG3', vg: 3, az: 0.70, gaKlein: 6, gaGross: 12, gbh: 10.0, firsth: 14.0, gl: 50, note: 'AZ 0.80 bzw. 0.85 bei mind. einem Vollgeschoss Gewerbe bzw. reinem Gewerbebau' },
+        WG4: { name: 'Wohn-/Gewerbezone WG4', vg: 4, az: 0.90, gaKlein: 7, gaGross: 14, gbh: 12.5, firsth: 16.5, gl: 50, note: 'AZ 1.00 bzw. 1.10 bei mind. einem Vollgeschoss Gewerbe bzw. reinem Gewerbebau' }
       } },
-    3215: { name: 'Steinach', system: 'BauG', source: 'Baureglement Steinach 1999, Art. 9–17', url: 'https://oereblex.sg.ch/api/attachments/9276',
+    3215: { name: 'Steinach', system: 'BauG', source: 'Baureglement Steinach 1999, Art. 9–17', url: 'https://oereblex.sg.ch/api/attachments/9276', mlz: { from: 20, f: 0.25, max: 99 },
       zones: {
-        KI: { name: 'Kernzone I', vg: 3, az: 0.70, gaKlein: 4, gaGross: 4, gbh: 10.5, firsth: 15.0, gl: 35 }, KII: { name: 'Kernzone II', vg: 2, az: 0.50, gaKlein: 4, gaGross: 4, gbh: 8.0, firsth: 12.0, gl: 30 },
+        KI: { name: 'Kernzone I', vg: 3, az: 0.70, gaKlein: 4, gaGross: 4, gbh: 10.5, firsth: 15.0, gl: 35, mlz: null }, KII: { name: 'Kernzone II', vg: 2, az: 0.50, gaKlein: 4, gaGross: 4, gbh: 8.0, firsth: 12.0, gl: 30, mlz: null },
         W2: { name: 'Wohnzone W2', vg: 2, az: 0.40, gaKlein: 4, gaGross: 8, gbh: 7.0, firsth: 10.5, gl: 25 }, W3: { name: 'Wohnzone W3', vg: 3, az: 0.50, gaKlein: 5, gaGross: 10, gbh: 9.5, firsth: 13.5, gl: 35 },
-        W4: { name: 'Wohnzone W4', vg: 4, az: 0.60, gaKlein: 5, gaGross: 10, gbh: 12.0, firsth: 16.0, gl: 40 },
+        W4: { name: 'Wohnzone W4', vg: 4, az: 0.60, gaKlein: 5, gaGross: 10, gbh: 12.0, firsth: 16.0, gl: 40, mhz: { from: 9.5, f: 1 / 3 } },
         WG2: { name: 'Wohn-/Gewerbezone WG2', vg: 2, az: 0.50, gaKlein: 4, gaGross: 8, gbh: 7.5, firsth: 11.0, gl: 30 }, WG3: { name: 'Wohn-/Gewerbezone WG3', vg: 3, az: 0.60, gaKlein: 5, gaGross: 10, gbh: 11.0, firsth: 14.5, gl: 40 },
-        GI: { name: 'Gewerbe-Industriezone GI', vg: 9, az: null, gaKlein: 4, gaGross: 4, gbh: 12.0, firsth: 14.0, gl: 999 }, I: { name: 'Industriezone I', vg: 9, az: null, gaKlein: 5, gaGross: 5, gbh: 14.0, firsth: 16.0, gl: 999 }
+        GI: { name: 'Gewerbe-Industriezone GI', vg: null, az: null, gaKlein: 4, gaGross: 4, gbh: 12.0, firsth: 14.0, gl: null, mlz: { from: 60, f: 0.2, max: 10 } }, I: { name: 'Industriezone I', vg: null, az: null, gaKlein: 5, gaGross: 5, gbh: 14.0, firsth: 16.0, gl: null, mlz: { from: 60, f: 0.2, max: 10 } }
       } },
-    3442: { name: 'Gaiserwald', system: 'BauG', partial: true, source: 'III. Nachtrag Baureglement Gaiserwald (11.8.2003), Art. 8 – nur WG-Zonen; übrige Zonen gemäss Baureglement 2015 erfassen', url: 'https://www.gaiserwald.ch/_docn/34887/III.%20Nachtrag%20zum%20Baureglement.pdf',
+    3442: { name: 'Gaiserwald', system: 'BauG', partial: true, source: 'III. Nachtrag Baureglement Gaiserwald (11.8.2003), Art. 8 – nur WG-Zonen; übrige Zonen gemäss Baureglement 2015 erfassen', mlz: null, url: 'https://www.gaiserwald.ch/_docn/34887/III.%20Nachtrag%20zum%20Baureglement.pdf',
       zones: {
         WG2: { name: 'Wohn-/Gewerbezone WG2', vg: 2, az: 0.5, gaKlein: 5, gaGross: 5, gbh: 8.5, firsth: 12.5, gl: 30 },
         WG3: { name: 'Wohn-/Gewerbezone WG3', vg: 3, az: 0.6, gaKlein: 6, gaGross: 6, gbh: 11.0, firsth: 15.0, gl: 40 },
         WG4: { name: 'Wohn-/Gewerbezone WG4', vg: 4, az: 0.7, gaKlein: 7, gaGross: 7, gbh: 13.5, firsth: 17.5, gl: 50 }
       } },
-    3427: { name: 'Wil', system: 'BauG', partial: true, source: 'Baureglement Wil 1992 – weiter anwendbare Artikel (Kernzone, W1); übrige Zonen gemäss Baureglement 2020 erfassen', url: 'https://stadtwil.ch/_doc/3000103',
+    3427: { name: 'Wil', system: 'BauG', partial: true, source: 'Baureglement Wil 1992 (Kernzone, W1) – nicht verifiziert, Quelldokument online nicht mehr abrufbar. Am Original prüfen', url: '',
       zones: {
         K: { name: 'Kernzone K', vg: 3, az: null, gaKlein: 4, gaGross: 4, gbh: 9.5, firsth: 13.5, gl: 40, gt: 24 },
         W1: { name: 'Wohnzone W1', vg: 1, az: 0.40, gaKlein: 4, gaGross: 6, gbh: 5.0, firsth: 9.0, gl: 25 }
@@ -84,21 +91,33 @@
     const z = ZONES_SG.concat(ZONES_BAUG).find(z => z.key === zoneKey) || ZONES_SG[1];
     const base = { floorHeight: 3.0, sockel: 0.15, roofBuildup: 0.5, hardscape: null, mlz: { from: 20, f: 0.25, max: 6 }, abgrabMax: 1.5, aufschMax: 1.5 };
     if (z.system === 'BauG') return Object.assign(base, { system: 'BauG', zoneKey: z.key, zoneName: z.name, vg: z.vg, az: z.az, gaKlein: z.gaKlein, gaGross: z.gaGross, ga: z.gaKlein, gbh: z.gbh, firsth: z.firsth, gh: z.firsth, fh: z.gbh, gl: z.gl, uez: null, bmz: null, gfz: null, source: 'Musterwerte altes BauG SG – gegen Baureglement prüfen' });
-    return Object.assign(base, { system: 'PBG', zoneKey: z.key, zoneName: z.name, uez: z.uez, bmz: z.bmz, gfz: z.gfz, ga: z.ga, gh: z.gh, fh: z.fh, gl: z.gl, vg: z.vg, source: 'Musterwerte PBG SG – gegen Baureglement prüfen' });
+    return Object.assign(base, { system: 'PBG', zoneKey: z.key, zoneName: z.name, uez: z.uez, bmz: z.bmz, gfz: z.gfz, ga: z.ga, gaGross: null, gh: z.gh, fh: z.fh, gl: z.gl, vg: z.vg, source: 'Musterwerte PBG SG – gegen Baureglement prüfen' });
+  }
+  /** Regeln einer Zone aus der Gemeindebibliothek */
+  function muniRules(bfs, key) {
+    const lib = MUNI[Number(bfs)], z = lib && lib.zones[key]; if (!z) return null;
+    const r = Object.assign(defaultRules(lib.system === 'BauG' ? 'B-W2' : 'W2'), z, {
+      system: lib.system, zoneKey: `${bfs}-${key}`, zoneName: `${lib.name}: ${z.name}`,
+      ga: z.gaKlein ?? z.ga ?? null, gh: z.firsth ?? z.gh ?? null, fh: z.gbh ?? z.fh ?? null,
+      mlz: 'mlz' in z ? z.mlz : lib.mlz || null, knMax: lib.knMax || null, source: lib.source, sourceUrl: lib.url });
+    delete r.name; return r;
   }
   /** Regeln aus Nutzungsplanung + Gemeindebibliothek ableiten */
   function rulesFromPlanning(project) {
     const pl = project.planning; const bfs = Number(project.parcel.bfs) || 0; const lib = MUNI[bfs];
     const label = (pl && pl.zone && pl.zone.label) || (project.parcel.zone && project.parcel.zone.label) || '';
-    const tok = (label.match(/\b(W[A-Z]?\d?[a-z]?|WG\d|WE|WL|DK\d?|KB|KE|K\d?|GI|I|G\d?)\b(?!.*\b(W[A-Z]?\d|WG\d|DK|GI)\b)/) || [])[1] || '';
     const sys = (pl && pl.system) || (lib && lib.system) || 'PBG';
-    if (lib && lib.zones) {
-      const key = Object.keys(lib.zones).find(k => k === tok) || Object.keys(lib.zones).find(k => tok.startsWith(k)) || Object.keys(lib.zones).find(k => label.includes(k));
-      if (key) { const z = lib.zones[key]; const r = defaultRules(sys === 'BauG' ? 'B-W2' : 'W2'); Object.assign(r, z, { system: lib.system, zoneKey: `${bfs}-${key}`, zoneName: `${lib.name}: ${z.name}`, ga: z.gaKlein ?? z.ga, gh: z.firsth ?? z.gh, fh: z.gbh ?? z.fh, mlz: lib.mlz || r.mlz, source: lib.source, sourceUrl: lib.url }); return r; }
+    // Werte der Bibliothek nur, wenn sie zur geltenden Rechtsgrundlage passen (nach einer Revision sind sie überholt)
+    if (lib && sys === lib.system) {
+      const words = label.split(/[^A-Za-z0-9ÄÖÜäöü]+/);
+      const key = Object.keys(lib.zones).sort((a, b) => b.length - a.length).find(k => words.includes(k));
+      if (key) return muniRules(bfs, key);
     }
-    const g = guessZone(label);
-    if (sys === 'BauG') { const map = { W1: 'B-W1', W2: 'B-W2', W3: 'B-W3', WG2: 'B-WG2', WG3: 'B-WG3', K: 'B-K', M: 'B-W2' }; const k = /GEWERBE|INDUSTRIE|ARBEIT/i.test(label) ? 'B-GI' : map[g] || 'B-W2'; return defaultRules(k); }
-    return defaultRules(g);
+    const g = guessZone(label); let r;
+    if (sys === 'BauG') { const map = { W1: 'B-W1', W2: 'B-W2', W3: 'B-W3', W4: 'B-W4', WG2: 'B-WG2', WG3: 'B-WG3', K: 'B-K', M: 'B-W2' }; r = defaultRules(/INDUSTRIE|ARBEIT/i.test(label) || (/GEWERBE/i.test(label) && !/WOHN|MISCH/i.test(label)) ? 'B-GI' : map[g] || 'B-W2'); }
+    else r = defaultRules(g);
+    if (lib && sys !== lib.system) r.source = `Musterwerte – ${lib.name} hat ein neues Reglement (${sys}). Werte der Gemeinde erfassen`;
+    return r;
   }
 
   /** Zonenvorschlag aus Bauzonen-Bezeichnung */
@@ -106,7 +125,7 @@
     const s = (label || '').toUpperCase();
     if (/KERN|DORF|ZENTRUM|\bDK|\bK\d/.test(s)) return 'K';
     if (/GEWERBE|MISCH|ARBEIT/.test(s)) return /3/.test(s) ? 'WG3' : 'WG2';
-    if (/WOHN|\bW\d/.test(s)) { if (/W\s?3|3/.test(s)) return 'W3'; if (/W\s?1|1/.test(s)) return 'W1'; return 'W2'; }
+    if (/WOHN|\bW\d/.test(s)) { const n = (s.match(/\bW\s?([1-6])/) || s.match(/WOHNZONE\D{0,4}([1-6])/) || s.match(/\b([1-6])\b/) || [])[1]; return n >= 4 ? 'W4' : n === '3' ? 'W3' : n === '1' ? 'W1' : 'W2'; }
     return 'W2';
   }
 
@@ -152,8 +171,8 @@
   /** Firsthöhe über Kniestock (Steildach) */
   function roofRise(p) { if (!p.roof) return 0; const mr = G.minRect(p.poly); const tan = Math.tan((p.roof.pitch || 30) * Math.PI / 180); return p.roof.type === 'pult' ? mr.wid * tan : mr.wid / 2 * tan; }
   /** Oberkante Teilvolumen (höchster Punkt) und Traufe */
-  function partTop(p, v, r) { const top0 = p.base + p.nf * v.fh; if (p.roof) return top0 + (p.roof.kn || 1.0) + roofRise(p) + 0.3; return top0 + r.roofBuildup; }
-  function partEave(p, v, r) { const top0 = p.base + p.nf * v.fh; return p.roof ? top0 + (p.roof.kn || 1.0) + 0.3 : top0 + r.roofBuildup; }
+  function partTop(p, v, r) { const top0 = p.base + p.nf * v.fh; if (p.roof) return top0 + (p.roof.kn ?? 1.0) + roofRise(p) + 0.3; return top0 + r.roofBuildup; }
+  function partEave(p, v, r) { const top0 = p.base + p.nf * v.fh; return p.roof ? top0 + (p.roof.kn ?? 1.0) + 0.3 : top0 + r.roofBuildup; }
 
   /** Typologie auf Variante anwenden: UG, Dachform */
   function applyTypology(v, project, typ) {
@@ -169,14 +188,15 @@
       let [x0, y0, x1, y1] = rects[0]; const W = x1 - x0, D = y1 - y0;
       const front = G.rotate([0, -1], ang); const frontLow = front[0] * pref[0] + front[1] * pref[1] >= 0; // lokale -y Seite zeigt nach vorne
       const side = Math.min(1.0, W * 0.08), fr = Math.min(Math.max(set * 2, 2.5), D * 0.35);
-      x0 += side; x1 -= side; if (frontLow) y0 += fr; else y1 -= fr;
+      const back = D - fr > 6 ? 1.0 : 0; // auch hinten zurück, damit die Attika nicht zur Fassade zählt
+      x0 += side; x1 -= side; if (frontLow) { y0 += fr; y1 -= back; } else { y1 -= fr; y0 += back; }
       return G.rotatePoly([[x0, y0], [x1, y0], [x1, y1], [x0, y1]], ang, [0, 0]);
     };
     if (t.roof === 'attika') for (const p of tops) {
       let inset = null; for (const sb of [t.attikaSet, 1.0, 0.6]) { inset = attikaPoly(p.poly, sb); if (inset && G.absArea(inset) > 25) break; inset = null; }
       if (inset) v.parts.push({ poly: inset, base: p.base + p.nf * v.fh, nf: 1, f0: p.f0 + p.nf, attika: true, label: 'Attika' });
     }
-    if (t.roof === 'sattel' || t.roof === 'pult') for (const p of tops) p.roof = { type: t.roof, pitch: Number(t.pitch) || (t.roof === 'pult' ? 12 : 30), kn: Number(t.kn) || 1.0 };
+    if (t.roof === 'sattel' || t.roof === 'pult') for (const p of tops) p.roof = { type: t.roof, pitch: Number(t.pitch) || (t.roof === 'pult' ? 12 : 30), kn: t.kn == null || isNaN(t.kn) ? 1.0 : Number(t.kn) };
     if (project.terrain) placeHeights(v, project);
     return evaluate(v, project);
   }
@@ -225,9 +245,12 @@
     if (project.site && project.site.accessEdge != null) { const m = [(a[0] + b[0]) / 2, (a[1] + b[1]) / 2]; const d = [c[0] - m[0], c[1] - m[1]]; const L = Math.hypot(...d) || 1; return [d[0] / L, d[1] / L]; }
     return [0, -1];
   }
-  /** Parzellenkante der Hauptwohnseite (grosser Grenzabstand) */
+  const gaK = r => r.system === 'BauG' ? r.gaKlein : r.ga;
+  const gaG = r => r.gaGross > gaK(r) ? r.gaGross : gaK(r);
+  /** Parzellenkante der Hauptwohnseite (grosser Grenzabstand). PBG Art. 92 Abs. 1bis: am meisten nach Süden gerichtet */
   function frontEdge(project) {
-    const pc = project.parcel.polygon; const f = frontVec(project); let best = 0, bd = -Infinity;
+    const pc = project.parcel.polygon; const s = project.site || {}; if (s.frontEdge != null && s.frontEdge < pc.length) return s.frontEdge;
+    const f = project.rules.system === 'BauG' ? frontVec(project) : [0, -1]; let best = 0, bd = -Infinity;
     pc.forEach((a, i) => { const b = pc[(i + 1) % pc.length]; const L = G.dist(a, b) || 1; const n = [(b[1] - a[1]) / L, -(b[0] - a[0]) / L]; const d = n[0] * f[0] + n[1] * f[1]; if (L > 4 && d > bd) { bd = d; best = i; } });
     return best;
   }
@@ -246,10 +269,11 @@
     for (const o of ((project.planning && project.planning.overlays) || []).filter(o => /gewässerraum|gewaesserraum/i.test((o.label || '') + ' ' + (o.typ || '')))) for (const rg of o.rings || []) if (rg.length > 2) quads.push(rg);
     return quads.length ? G.union(quads.map(G.ensureCCW)) : [];
   }
-  function buildableArea(project, margin = 0.05) {
+  function buildableArea(project, margin = 0.05, zuschlag = 0) {
+    margin += zuschlag; // Mehrlängen-/Mehrhöhenzuschlag vergrössert alle Grenzabstände
     const r = project.rules; const pc = project.parcel.polygon;
-    let bf = G.offset(pc, -((r.system === 'BauG' ? r.gaKlein : r.ga) + margin))[0]; if (!bf) return null;
-    if (r.system === 'BauG' && r.gaGross > r.gaKlein) { // grosser Grenzabstand auf der Hauptwohnseite
+    let bf = G.offset(pc, -((Number(gaK(r)) || 0) + margin))[0]; if (!bf) return null;
+    if (gaG(r) > gaK(r)) { // grosser Grenzabstand auf der Hauptwohnseite
       const i = frontEdge(project), a = pc[i], b = pc[(i + 1) % pc.length]; const L = G.dist(a, b); const u = [(b[0] - a[0]) / L, (b[1] - a[1]) / L]; const n = [-u[1], u[0]]; const d = r.gaGross + margin, D = 400;
       const strip = [[a[0] - u[0] * D, a[1] - u[1] * D], [b[0] + u[0] * D, b[1] + u[1] * D], [b[0] + u[0] * D + n[0] * d, b[1] + u[1] * D + n[1] * d], [a[0] - u[0] * D + n[0] * d, a[1] - u[1] * D + n[1] * d]];
       bf = G.difference(bf, [G.ensureCCW(strip)]).sort((x, y) => G.absArea(y) - G.absArea(x))[0] || null;
@@ -258,6 +282,9 @@
     return bf;
   }
   const mlzOf = (len, r) => r.system === 'BauG' && r.mlz ? Math.max(0, Math.min(r.mlz.max, (len - r.mlz.from) * r.mlz.f)) : 0;
+  const mhzOf = (h, r) => r.mhz ? Math.max(0, (h - r.mhz.from) * r.mhz.f) : 0;
+  /** Niveaupunkt: PBG Art. 77 = Schwerpunkt des kleinsten umhüllenden Rechtecks, BauG Art. 60 = Schwerpunkt des Grundrisses */
+  const niveauPunkt = (footprint, r) => r.system === 'BauG' ? G.centroid(footprint) : G.minRect(footprint).center;
   /** Höhenlage: bergseitig ebenerdig (mit UG), sonst Ausgleich Abtrag/Auftrag; eben: höchster Terrainpunkt + Sockel */
   function terrainRing(t, poly) { const out = []; for (let i = 0; i < poly.length; i++) { const a = poly[i], b = poly[(i + 1) % poly.length]; const n = Math.max(1, Math.ceil(G.dist(a, b))); for (let k = 0; k < n; k++) { const E = a[0] + (b[0] - a[0]) * k / n, N = a[1] + (b[1] - a[1]) * k / n; out.push({ p: [E, N], h: terrainAt(t, E, N) }); } } return out; }
   function baseFor(poly, project) {
@@ -290,21 +317,32 @@
     const fpUnion = G.union(parts.map(p => p.poly));
     const footprint = fpUnion.sort((a, b) => G.absArea(b) - G.absArea(a))[0] || parts[0].poly;
     const uebArea = fpUnion.reduce((s, p) => s + G.absArea(p), 0);
-    const c = G.centroid(footprint);
+    const c = niveauPunkt(footprint, r);
     const niveau = terrainAt(t, c[0], c[1]);
-    let gv = 0, vAbove = 0, gf = 0, maxTop = -Infinity, fhMax = 0;
+    const interA = (poly, others) => others.length ? G.clip([poly], others, ClipperLib.ClipType.ctIntersection).reduce((s, q) => s + G.absArea(q), 0) : 0;
+    let gv = 0, vAbove = 0, gf = 0, aGF = 0, maxTop = -Infinity, fhMax = 0, fhGiebel = 0;
     for (const p of parts) {
-      const a = G.absArea(p.poly);
-      const terr = p.poly.map(v => terrainAt(t, v[0], v[1]));
-      const tMin = Math.min(...terr), tMean = terr.reduce((s, x) => s + x, 0) / terr.length;
+      const a = G.absArea(p.poly); const ok = p.base + p.nf * variant.fh;
       const top = partTop(p, variant, r), eave = partEave(p, variant, r);
       const bodyTop = p.roof ? eave : top;
-      gv += a * (bodyTop - Math.min(p.base - 0.3, tMin));
-      vAbove += a * Math.max(0, bodyTop - tMean);
-      if (p.roof) { const rv = a * roofRise(p) / 2; gv += rv; vAbove += rv; gf += a; }
-      gf += a * p.nf;
+      // Gestapelte Teile (Attika, Terrassenhaus): Fläche über darunterliegenden Teilen nur ab eigenem Boden zählen
+      const under = parts.filter(q => q !== p && Math.abs(q.base + q.nf * variant.fh - p.base) < 0.1), over = parts.filter(q => q !== p && Math.abs(q.base - ok) < 0.1);
+      const aU = Math.min(a, interA(p.poly, under.map(q => q.poly))), aO = Math.min(a, interA(p.poly, over.map(q => q.poly))), aG = a - aU;
+      const bod = p.base - (variant.ug ? 0 : 0.3); // Unterkante Bodenplatte; mit UG zählt das UG separat
+      gv += aU * (bodyTop - p.base) + aG * (bodyTop - bod) - aO * (bodyTop - ok);
+      // Baumasse: Volumen über der Horizontalebene durch den Niveaupunkt (Art. 87 PBG, Art. 63bis BauG)
+      vAbove += aU * Math.max(0, bodyTop - Math.max(p.base, niveau)) + aG * Math.max(0, bodyTop - Math.max(variant.ug ? niveau : bod, niveau)) - aO * Math.max(0, bodyTop - Math.max(ok, niveau));
+      gf += a * p.nf; aGF += a * p.nf * 0.9;
+      if (p.roof) {
+        const rise = roofRise(p), rv = a * rise / 2; gv += rv; vAbove += rv; gf += a;
+        // anrechenbar ist das Dachgeschoss ab 1.5 m lichter Höhe (Art. 61 Abs. 2 lit. f BauG)
+        const wid = G.minRect(p.poly).wid, tan = Math.tan((p.roof.pitch || 30) * Math.PI / 180), x0 = Math.max(0, 1.5 - (p.roof.kn ?? 1)) / (tan || 1);
+        aGF += a * 0.9 * Math.max(0, 1 - (p.roof.type === 'pult' ? 1 : 2) * x0 / wid);
+      }
       maxTop = Math.max(maxTop, top);
-      fhMax = Math.max(fhMax, eave - tMin);
+      // Fassadenhöhe: Attika nur dort, wo sie bündig mit der Fassade darunter steht
+      const ring = terrainRing(t, p.poly).filter(x => !p.attika || under.some(q => q.poly.some((s0, i) => G.segDist(x.p, s0, q.poly[(i + 1) % q.poly.length]) < 0.35)));
+      for (const x of ring) { fhMax = Math.max(fhMax, eave - x.h); if (p.roof) fhGiebel = Math.max(fhGiebel, top - x.h); }
     }
     if (variant.ug) { const a = G.absArea(footprint); gv += a * UG_H; gf += a; }
     const gh = maxTop - niveau;
@@ -321,32 +359,44 @@
     const m = {
       parcelArea: A, footprintArea: uebArea, gf, gv, vAbove, niveau, top: maxTop, gh, fh: fhMax, length: mr.len, width: mr.wid,
       uez: uebArea / A, bmz: vAbove / A, gfz: green / A, gaMin, edges, floors: Math.max(...vgParts.map(p => p.f0 + p.nf)), hard, green,
-      ngfEst: gf * 0.82, hnfEst: gf * 0.62, perimeter: G.perimeter(footprint), extraFp
+      ngfEst: gf * 0.82, hnfEst: gf * 0.62, perimeter: G.perimeter(footprint), extraFp, aGF, az: aGF / A
     };
     const chk = [];
     const add = (key, label, ist, soll, ok, fmt, info) => chk.push({ key, label, ist, soll, status: soll == null ? 'info' : ok ? 'ok' : 'fail', fmt, info });
     add('lage', 'Lage innerhalb Parzelle', outside ? 'nein' : 'ja', 'ja', !outside, 's');
-    const eaveMax = Math.max(...parts.map(p => partEave(p, variant, r)));
-    const mlz = mlzOf(mr.len, r);
+    const pz = project.planning && project.planning.zone;
+    if (pz && pz.code >= 20) chk.push({ key: 'bauzone', label: 'Bauzone', ist: pz.label || 'ausserhalb', soll: 'Bauzone', status: 'fail', fmt: 's', info: 'Parzelle liegt überwiegend ausserhalb der Bauzone – Regelbauweise nicht anwendbar (RPG Art. 24 ff.)' });
+    else if (pz && pz.share < 0.95) chk.push({ key: 'bauzone', label: 'Mehrere Zonen auf der Parzelle', ist: `${fmtN(pz.share * 100, 0)} % ${pz.label}`, soll: null, status: 'warn', fmt: 's', info: 'Anrechenbare Grundstücksfläche je Zone getrennt prüfen' });
+    if (pz && pz.status && !/inkraft/i.test(pz.status)) chk.push({ key: 'status', label: 'Rechtsstatus Zonenplan', ist: pz.status, soll: null, status: 'warn', fmt: 's', info: 'Zonenplan in Änderung – Planungssperre prüfen' });
+    const eaveMax = Math.max(...parts.filter(p => !p.attika).map(p => partEave(p, variant, r)));
+    const mlz = mlzOf(mr.len, r), mhz = r.system === 'BauG' ? mhzOf(eaveMax - niveau, r) : 0, zus = mlz + mhz; m.zuschlag = zus; m.mlz = mlz;
+    const fe = frontEdge(project), gaFront = (m.edges[fe] || {}).d ?? gaMin; m.frontEdge = fe;
+    const hasAttika = parts.some(p => p.attika);
     if (r.system === 'BauG') {
-      const fe = frontEdge(project); const gaFront = (m.edges[fe] || {}).d ?? gaMin;
-      const aGF = (gf - (variant.ug ? G.absArea(footprint) : 0)) * 0.9; m.az = aGF / A; m.aGF = aGF; m.gbh = eaveMax - niveau; m.mlz = mlz; m.frontEdge = fe;
-      add('ga', 'Grenzabstand klein (allseitig)', gaMin, r.gaKlein + mlz, gaMin >= r.gaKlein + mlz - 0.05, 'm', mlz ? `inkl. Mehrlängenzuschlag ${fmtN(mlz, 2)} m` : '');
-      add('gag', 'Grenzabstand gross (Hauptwohnseite)', gaFront, r.gaGross + mlz, gaFront >= r.gaGross + mlz - 0.05, 'm', `Parzellenseite ${fe + 1}`);
-      add('gbh', 'Gebäudehöhe (ab Niveaupunkt)', m.gbh, r.gbh, m.gbh <= r.gbh + 0.01, 'm');
+      m.gbh = eaveMax - niveau;
+      const zTxt = [mlz ? `Mehrlängenzuschlag ${fmtN(mlz, 2)} m` : '', mhz ? `Mehrhöhenzuschlag ${fmtN(mhz, 2)} m` : ''].filter(Boolean).join(' + ');
+      add('ga', 'Grenzabstand klein (allseitig)', gaMin, r.gaKlein + zus, gaMin >= r.gaKlein + zus - 0.05, 'm', zTxt ? 'inkl. ' + zTxt : '');
+      add('gag', 'Grenzabstand gross (Hauptwohnseite)', gaFront, gaG(r) + zus, gaFront >= gaG(r) + zus - 0.05, 'm', `Parzellenseite ${fe + 1}`);
+      add('gbh', 'Gebäudehöhe (ab Niveaupunkt)', m.gbh, r.gbh, m.gbh <= r.gbh + 0.01, 'm', hasAttika ? 'ohne Attika' : '');
       add('firsth', 'Firsthöhe (ab Niveaupunkt)', gh, r.firsth, gh <= r.firsth + 0.01, 'm');
       add('gl', 'Gebäudelänge', mr.len, r.gl, mr.len <= r.gl + 0.01, 'm');
-      add('az', 'Ausnützungsziffer (aGF ≈ 90 % GF)', m.az, r.az, r.az == null || m.az <= r.az + 1e-3, 'n2');
+      add('az', 'Ausnützungsziffer (Art. 61 BauG, Schätzung)', m.az, r.az, r.az == null || m.az <= r.az + 1e-3, 'n2', 'ohne UG und Aussenwände, Dachgeschoss ab 1.5 m Höhe');
     } else {
       add('ga', 'Grenzabstand min. (Art. 92 PBG)', gaMin, r.ga, gaMin >= r.ga - 0.05, 'm');
+      if (r.gaGross > r.ga) add('gag', 'Grenzabstand gross (Hauptwohnseite, Art. 92)', gaFront, r.gaGross, gaFront >= r.gaGross - 0.05, 'm', `Parzellenseite ${fe + 1}`);
       add('gh', 'Gesamthöhe ab Niveaupunkt (Art. 83)', gh, r.gh, gh <= r.gh + 0.01, 'm', parts.some(p => p.roof) ? 'bis First' : '');
-      add('fh', 'Fassadenhöhe max. (Art. 86)', fhMax, r.fh, fhMax <= r.fh + 0.01, 'm', parts.some(p => p.roof) ? 'traufseitig; Giebelseite nach Baureglement prüfen' : '');
+      add('fh', 'Fassadenhöhe max. (Art. 86)', fhMax, r.fh, fhMax <= r.fh + 0.01, 'm', parts.some(p => p.roof) ? 'traufseitig' : hasAttika ? 'zurückversetzte Attika nicht gezählt' : '');
+      if (fhGiebel && r.fh != null) chk.push({ key: 'fhg', label: 'Fassadenhöhe Giebel-/Firstseite', ist: fhGiebel, soll: r.fh, status: fhGiebel <= r.fh + 0.01 ? 'ok' : 'warn', fmt: 'm', info: 'Viele Reglemente lassen giebelseitig mehr zu – prüfen' });
       add('gl', 'Gebäudelänge (Art. 82)', mr.len, r.gl, mr.len <= r.gl + 0.01, 'm');
-      add('uez', 'Überbauungsziffer', m.uez, r.uez, r.uez == null || m.uez <= r.uez + 1e-4, '%', extraFp ? 'Nebenbauten nach Baureglement ggf. anrechenbar' : '');
-      add('bmz', 'Baumassenziffer [m³/m²]', m.bmz, r.bmz, r.bmz == null || m.bmz <= r.bmz + 1e-3, 'n2');
-      add('gfz', 'Grünflächenziffer (min.)', m.gfz, r.gfz, r.gfz == null || m.gfz >= r.gfz - 1e-4, '%');
+      if (r.uez != null) add('uez', 'Überbauungsziffer', m.uez, r.uez, m.uez <= r.uez + 1e-4, '%', 'im PBG nicht vorgesehen – nur aus Sondernutzungsplan oder altem Recht');
+      add('bmz', 'Baumassenziffer [m³/m²] (Art. 87)', m.bmz, r.bmz, r.bmz == null || m.bmz <= r.bmz + 1e-3, 'n2');
+      add('gfz', 'Grünflächenziffer min. (Art. 87a)', m.gfz, r.gfz, r.gfz == null || m.gfz >= r.gfz - 1e-4, '%');
     }
+    if (r.gt) add('gt', 'Gebäudetiefe', mr.wid, r.gt, mr.wid <= r.gt + 0.01, 'm');
+    const knR = parts.filter(p => p.roof).map(p => p.roof.kn); if (r.knMax && knR.length) add('kn', 'Kniestock', Math.max(...knR), r.knMax, Math.max(...knR) <= r.knMax + 1e-3, 'm');
+    if (hasAttika) chk.push({ key: 'attika', label: 'Attika: Rückversatz', ist: 'prüfen', soll: null, status: 'warn', fmt: 's', info: 'Viele Reglemente verlangen 45° ab Längsfassade; hier vorne 2.5–3 m, seitlich und hinten bis 1 m zurückversetzt' });
     add('vg', 'Vollgeschosse', m.floors, r.vg, m.floors <= r.vg, 'n0', parts.some(p => p.attika) ? 'Attika nicht als Vollgeschoss gezählt' : parts.some(p => p.roof) ? 'Dachgeschoss nicht als Vollgeschoss gezählt' : '');
+    if (r.system !== 'BauG') { const c0 = chk.find(x => x.key === 'vg'); if (c0.status === 'fail') c0.status = 'warn'; c0.info = (c0.info ? c0.info + ' · ' : '') + 'im PBG keine Vorschrift, Annahme für den Entwurf'; }
     // Baulinien / Abstandslinien
     const fb = forbidden(project);
     if (fb.length) { const over = G.clip([footprint], fb, ClipperLib.ClipType.ctIntersection).reduce((s2, q) => s2 + G.absArea(q), 0); chk.push({ key: 'baulinie', label: 'Baulinien / Abstandslinien', ist: over > 0.05 ? `überschritten (${fmtN(over, 1)} m²)` : 'eingehalten', soll: 'eingehalten', status: over > 0.05 ? 'fail' : 'ok', fmt: 's' }); }
@@ -381,10 +431,10 @@
     const hasSlope = slope.pct > 6;
     const baseAngles = [G.longestEdgeAngle(parcel), G.longestEdgeAngle(parcel) + Math.PI / 2];
     // Höhenlage: Geschosszahl nach Gesamthöhe begrenzen
-    const hLim = r.system === 'BauG' ? r.gbh : r.gh;
+    const hLim = (r.system === 'BauG' ? r.gbh : r.gh) ?? Infinity;
     const floorsByH = Math.max(1, Math.floor((hLim - r.sockel - r.roofBuildup) / fh + 1e-6));
     const floors = Math.max(1, Math.min(r.vg || 3, floorsByH, opts.maxFloors || 9, use === 'efh' && !opts.maxFloors ? 2 : 9));
-    let maxFp = Math.min(r.uez != null ? r.uez * A : Infinity, r.bmz != null ? (r.bmz * A) / (floors * fh + r.roofBuildup + r.sockel) : Infinity, r.system === 'BauG' && r.az ? r.az * A / (floors * 0.9) : Infinity, opts.maxFootprint || Infinity);
+    let maxFp = Math.min(r.uez != null ? r.uez * A : Infinity, r.bmz != null ? (r.bmz * A) / (floors * fh + r.roofBuildup + r.sockel) : Infinity, r.system === 'BauG' && r.az ? r.az * A / (floors * 0.9) : Infinity, r.gfz != null ? Math.max(30, (1 - r.gfz) * A - (r.hardscape != null ? r.hardscape : 25 + A * 0.06) - 1) : Infinity, opts.maxFootprint || Infinity);
     const legalFp = maxFp; let gfNeed = null, effAdd = 0, garAdd = 0;
     const size = use !== 'efh' ? 'max' : (opts.size || project.sizeMode || 'programm');
     if (size === 'programm' && (project.program || []).length) {
@@ -394,13 +444,16 @@
       maxFp = Math.min(maxFp, Math.max(85, (gfNeed / (floors + effAdd) + gar / 0.88) * 1.06)); garAdd = gar / 0.88;
     }
     const types = opts.types || Object.keys(TYPES);
-    const bb = G.bbox(buildable);
-    const centers = [];
-    const step = Math.max(1, Math.min(bb[2] - bb[0], bb[3] - bb[1]) / 7);
-    for (let x = bb[0]; x <= bb[2]; x += step) for (let y = bb[1]; y <= bb[3]; y += step) if (G.pointInPoly([x, y], buildable)) centers.push([x, y]);
-    const bc = G.centroid(buildable); centers.unshift(bc);
+    const raster = bf => {
+      const bb = G.bbox(bf), out = [G.centroid(bf)], step = Math.max(1, Math.min(bb[2] - bb[0], bb[3] - bb[1]) / 7);
+      for (let x = bb[0]; x <= bb[2]; x += step) for (let y = bb[1]; y <= bb[3]; y += step) if (G.pointInPoly([x, y], bf)) out.push([x, y]);
+      return out;
+    };
     const variants = [];
-    const build = (type, maxFp) => {
+    const build = (type, maxFp, zuschlag = 0, maxLen = Infinity) => {
+      const buildable = buildableArea(project, 0.05, zuschlag); if (!buildable || G.absArea(buildable) < 30) return null;
+      const centers = raster(buildable), bc = centers[0];
+      maxLen = Math.min(maxLen, r.gl || 99);
       // Terrasse & Staffel: y-Achse (Tiefe) zeigt bergauf
       let angles = baseAngles;
       if ((type === 'terrasse' || type === 'staffel') && hasSlope) angles = [slope.dir + Math.PI / 2];
@@ -416,7 +469,7 @@
             const area = union.reduce((s, p) => s + G.absArea(p), 0);
             const okIn = union.every(p => G.inside(p, buildable, 0.01));
             const mr = G.minRect(union[0] || parts[0].poly);
-            if (okIn && area <= maxFp && mr.len <= (r.gl || 99) + 0.01) { fit = { L, parts, area }; lo = L; } else hi = L;
+            if (okIn && area <= maxFp && mr.len <= maxLen + 0.01 && mr.wid <= (r.gt || 99) + 0.01) { fit = { L, parts, area }; lo = L; } else hi = L;
           }
           if (fit && (!best || fit.area > best.area + 0.5 || (Math.abs(fit.area - best.area) < 0.5 && G.dist(c, bc) < G.dist(best.c, bc)))) best = { ...fit, c, ang };
         }
@@ -440,18 +493,34 @@
       const ev = () => { if (project.typology) { applyTypology(v, project, project.typology); placeHeights(v, project); } return evaluate(v, project); };
       ev();
       let guard = 0;
-      while (!v.ok && guard++ < 4 && v.checks.some(c => (c.key === 'gh' || c.key === 'fh' || c.key === 'bmz') && c.status === 'fail')) {
+      while (!v.ok && guard++ < 4 && v.checks.some(c => ['gh', 'fh', 'gbh', 'firsth'].includes(c.key) && c.status === 'fail')) {
         const np = v.parts.filter(p => !p.attika);
         if (type === 'terrasse' && np.length > 1) v.parts.splice(v.parts.indexOf(np[np.length - 1]), 1); else if (np[0].nf > 1) np.forEach(p => p.nf = Math.max(1, p.nf - 1)); else break;
         ev();
       }
       return v;
     };
+    // Ziffern überschritten → kleiner; Zuschlag auf Grenzabstand → Baufeld enger (oder Länge bis zur Zuschlagsgrenze)
+    const solve = (type, fp, maxLen) => {
+      let zus = 0, v = build(type, fp, 0, maxLen);
+      for (let k = 0; v && !v.ok && k < 8; k++) {
+        const bad = v.checks.filter(c => c.status === 'fail'); const z = bad.filter(c => ['az', 'bmz', 'uez'].includes(c.key));
+        if (bad.some(c => c.key === 'ga' || c.key === 'gag') && v.metrics.zuschlag > zus + 0.02) zus = v.metrics.zuschlag;
+        else if (z.length) fp = v.metrics.footprintArea * Math.min(...z.map(c => c.soll / c.ist)) * 0.985;
+        else break;
+        const n = build(type, fp, zus, maxLen); if (!n) break; v = n;
+      }
+      return v;
+    };
+    const best = (type, fp) => {
+      const v = solve(type, fp); if (!v || r.system !== 'BauG' || !r.mlz || !(v.metrics.zuschlag > 0)) return v;
+      const k = solve(type, fp, r.mlz.from); return k && k.ok && (!v.ok || k.metrics.gf > v.metrics.gf) ? k : v;
+    };
     for (const type of types) {
       if (type === 'terrasse' && floors < 2) continue;
-      let v = build(type, maxFp); if (!v) continue;
+      let v = best(type, maxFp); if (!v) continue;
       // Geschoss weggefallen → Grundfläche nach Raumprogramm neu bemessen
-      if (gfNeed && v.metrics.floors < floors) { const v2 = build(type, Math.min(legalFp, Math.max(85, (gfNeed / (v.metrics.floors + effAdd) + garAdd) * 1.06))); if (v2 && v2.ok) v = v2; }
+      if (gfNeed && v.metrics.floors < floors) { const v2 = best(type, Math.min(legalFp, Math.max(85, (gfNeed / (v.metrics.floors + effAdd) + garAdd) * 1.06))); if (v2 && v2.ok) v = v2; }
       variants.push(v);
     }
     return { buildable, variants, floors, maxFp };
@@ -474,15 +543,29 @@
     gehoben: { name: 'Gehoben', chfm3: 1100 },
     hoch: { name: 'Hochwertig', chfm3: 1350 }
   };
+  /** Faktor auf den EFH-Kennwert (Annahme, über eigenen Kennwert CHF/m³ übersteuerbar) */
+  const COST_USE = { efh: 1, mfh: 0.88, gewerbe: 0.5 };
+  /** Im m³-Kennwert bereits enthaltenes Budget je Kategorie (Standard «mittel»); Wahl aus Katalog = Differenz dazu */
+  const BUDGET = { Fassade: 190, Fenster: 1000, 'Küche': 30000, Bad: 14000, Boden: 130 }, BUDGET_F = { einfach: 0.8, mittel: 1, gehoben: 1.25, hoch: 1.6 };
+  function selectionBudget(s, it, standard) {
+    if (s.budget != null) return Number(s.budget) || 0;
+    if (Number(s.allowance)) return Number(s.allowance);
+    const q = s.qty || 0, f = BUDGET_F[standard] || 1;
+    if (BUDGET[it.category]) return Math.round(q * BUDGET[it.category] * f);
+    if (it.category === 'Haustechnik' && /pumpe|heizung/i.test(it.name)) return Math.round(q * 35000 * f);
+    if (it.category === 'Innenausbau' || (it.category === 'Aussenraum' && it.unit === 'm²')) return Math.round(q * (Number(it.price) || 0)); // kostenneutral
+    return 0; // Zusatz (PV, Lüftung, Carport, Aufpreis Dach)
+  }
   function defaultCostParams() {
     return { standard: 'mittel', chfm3: null, ugChfm3: 650, umgebungChfm2: 140, bkp1pct: 2.0, hangZuschlagPct: 4.0, bkp5pct: 4.5, reservePct: 8, garage: 0, garageChf: 45000, landPrice: 0, mwstIncl: true };
   }
-  function estimateCosts(project, catalogMap) {
-    const v = project.variants.find(x => x.id === project.activeVariant);
+  function estimateCosts(project, catalogMap, variantId) {
+    const v = project.variants.find(x => x.id === (variantId || project.activeVariant));
     const cp = Object.assign(defaultCostParams(), project.costs || {});
     const m = v && v.metrics;
     if (!m) return null;
-    const rate = cp.chfm3 || COST_STANDARDS[cp.standard].chfm3;
+    const use = (project.typology && project.typology.use) || 'efh';
+    const rate = cp.chfm3 || Math.round(COST_STANDARDS[cp.standard].chfm3 * (COST_USE[use] || 1) / 10) * 10;
     const fpA = m.footprintArea;
     const gvOver = m.gv - (v.ug ? fpA * UG_H : 0);
     const lines = [];
@@ -490,28 +573,44 @@
     const b2 = gvOver * rate + (v.ug ? fpA * UG_H * cp.ugChfm3 : 0);
     const b1 = b2 * (cp.bkp1pct + (m.slope > 10 ? cp.hangZuschlagPct : 0)) / 100;
     add('1', 'Vorbereitungsarbeiten', `${cp.bkp1pct}%${m.slope > 10 ? ' + Hangzuschlag ' + cp.hangZuschlagPct + '%' : ''} von BKP 2`, b1);
-    add('2', 'Gebäude', `GV ${fmtN(gvOver, 0)} m³ × CHF ${rate}/m³${v.ug ? ` + UG ${fmtN(fpA * UG_H, 0)} m³ × CHF ${cp.ugChfm3}` : ''}`, b2, 'inkl. Honorare BKP 29');
+    add('2', 'Gebäude', `GV ${fmtN(gvOver, 0)} m³ × CHF ${rate}/m³${v.ug ? ` + UG ${fmtN(fpA * UG_H, 0)} m³ × CHF ${cp.ugChfm3}` : ''}`, b2, 'inkl. Honorare BKP 29' + (!cp.chfm3 && use !== 'efh' ? ` · Faktor ${COST_USE[use]} für ${use === 'mfh' ? 'MFH' : 'Gewerbe'}` : ''));
     if (cp.garage) add('2', 'Garage / Carport (manuell)', `${cp.garage} Stk × CHF ${fmtN(cp.garageChf, 0)}`, cp.garage * cp.garageChf);
     const EXP = { pp2: ['4', 'Aussenparkplätze 2 PP inkl. Belag', 9000], carport: ['2', 'Carport 2 PP', 28000], garage_ext: ['2', 'Garage separat 2 PP', 58000] };
     for (const e of (project.site && project.site.extras) || []) if (EXP[e.type]) add(EXP[e.type][0], EXP[e.type][1], 'Pauschale Richtwert', EXP[e.type][2]);
     if (v.parts.some(p => p.roof)) add('2', 'Mehrkosten Steildach', '≈ 6 % BKP 2', b2 * 0.06);
-    const umgFl = Math.max(0, m.parcelArea - fpA);
+    const exFl = ((project.site && project.site.extras) || []).filter(e => EXP[e.type]).reduce((s, e) => s + G.absArea(e.poly), 0);
+    const umgFl = Math.max(0, m.parcelArea - fpA - exFl);
     add('4', 'Umgebung', `${fmtN(umgFl, 0)} m² × CHF ${cp.umgebungChfm2}/m²`, umgFl * cp.umgebungChfm2);
     // Katalog-Auswahl (Mehr-/Minderkosten gegenüber Standard)
     let sel = 0;
     for (const s of project.selections || []) {
-      const it = catalogMap[s.catalogId]; if (!it) continue;
-      const chf = (s.qty || 1) * (Number(it.price) || 0) - (Number(s.allowance) || 0);
+      const it = catalogMap[s.catalogId]; if (!it || s.status === 'verworfen') continue;
+      const chf = (s.qty || 0) * (Number(it.price) || 0) - selectionBudget(s, it, cp.standard);
       sel += chf;
     }
     if (sel) add('2/9', 'Ausbau-Auswahl aus Katalog', 'Mehr-/Minderkosten ggü. Budgetposition', sel);
     const subtotal = lines.reduce((s, l) => s + l.chf, 0);
     add('5', 'Baunebenkosten', `${cp.bkp5pct}% (Gebühren, Anschlüsse, Versicherungen)`, subtotal * cp.bkp5pct / 100);
     const sub2 = lines.reduce((s, l) => s + l.chf, 0);
-    add('–', 'Reserve / Unvorhergesehenes', `${cp.reservePct}%`, sub2 * cp.reservePct / 100);
+    add('583', 'Reserve / Unvorhergesehenes', `${cp.reservePct}%`, sub2 * cp.reservePct / 100);
     const total = lines.reduce((s, l) => s + l.chf, 0);
     const land = cp.landPrice ? cp.landPrice * m.parcelArea : 0;
     return { lines, total, rate, land, range: [total * 0.75, total * 1.25], perM2: total / m.gf, perM3: total / m.gv, params: cp };
+  }
+
+  /* ---------- Grobtermine nach SIA-Phasen ---------- */
+  const PHASES = [['31', 'Vorprojekt', 2, 3], ['32', 'Bauprojekt', 2.5, 4], ['33', 'Baugesuch und Bewilligung', 3, 4], ['41', 'Ausschreibung und Vergabe', 2, 3], ['51', 'Ausführungsprojekt', 2, 3], ['52', 'Ausführung', 11, 17], ['53', 'Inbetriebnahme, Abschluss', 1, 2]];
+  /** Termine rechnen; Dauern in Monaten, Phasen nacheinander (Annahme, editierbar) */
+  function schedule(project) {
+    const s = project.schedule || { start: '', months: {} }; const big = project.typology && project.typology.use && project.typology.use !== 'efh';
+    const d0 = s.start ? new Date(s.start + 'T12:00:00') : null; let acc = 0;
+    const at = m => {
+      if (!d0 || isNaN(d0)) return null;
+      const g = Math.floor(m), d = new Date(d0), tag = d.getDate(); d.setDate(1); d.setMonth(d.getMonth() + g);
+      d.setDate(Math.min(tag, new Date(d.getFullYear(), d.getMonth() + 1, 0).getDate())); d.setDate(d.getDate() + Math.round((m - g) * 30)); return d;
+    };
+    const rows = PHASES.map(([no, name, a, b]) => { const months = s.months[no] ?? (big ? b : a); const r = { no, name, months, von: at(acc), bis: at(acc + months) }; acc += months; return r; });
+    return { rows, total: acc, start: s.start };
   }
 
   function fmtN(x, d = 1) { if (x == null || isNaN(x)) return '–'; return Number(x).toLocaleString('de-CH', { minimumFractionDigits: d, maximumFractionDigits: d }); }
@@ -527,5 +626,5 @@
     return String(v);
   }
 
-  window.Engine = { ZONES_BAUG, MUNI, rulesFromPlanning, frontVec, frontEdge, forbidden, buildableArea, placeHeights, ROOFS, UG_H, PARKING, roofRise, partTop, partEave, applyTypology, accessEdge, computeExtras, ZONES_SG, defaultRules, guessZone, TYPES, generateVariants, evaluate, transformVariant, COST_STANDARDS, defaultCostParams, estimateCosts, fmtN, fmtCHF, fmtVal };
+  window.Engine = { muniRules, gaK, gaG, selectionBudget, schedule, ZONES_BAUG, MUNI, rulesFromPlanning, frontVec, frontEdge, forbidden, buildableArea, placeHeights, ROOFS, UG_H, PARKING, roofRise, partTop, partEave, applyTypology, accessEdge, computeExtras, ZONES_SG, defaultRules, guessZone, TYPES, generateVariants, evaluate, transformVariant, COST_STANDARDS, defaultCostParams, estimateCosts, fmtN, fmtCHF, fmtVal };
 })();

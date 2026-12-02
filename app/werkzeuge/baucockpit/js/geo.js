@@ -86,7 +86,7 @@
       for (let i = 0; i < poly.length; i++) {
         const a = poly[i], b = poly[(i + 1) % poly.length]; const ang = Math.atan2(b[1] - a[1], b[0] - a[0]);
         const r = G.rotatePoly(poly, -ang, [0, 0]); const bb = G.bbox(r); const w = bb[2] - bb[0], h = bb[3] - bb[1];
-        if (!best || w * h < best.area) best = { area: w * h, len: Math.max(w, h), wid: Math.min(w, h), ang };
+        if (!best || w * h < best.area) best = { area: w * h, len: Math.max(w, h), wid: Math.min(w, h), ang, center: G.rotate([(bb[0] + bb[2]) / 2, (bb[1] + bb[3]) / 2], ang) };
       }
       return best;
     },
@@ -282,11 +282,19 @@
       };
       await Promise.all([worker(), worker(), worker(), worker()]);
       // Lücken mit Punktabfragen füllen
+      let fehl = 0;
       for (let k = 0; k < heights.length; k++) if (heights[k] == null || isNaN(heights[k])) {
         const i = k % n, j = Math.floor(k / n);
-        try { heights[k] = await GeoAdmin.height(x0 + i * dx, y0 + j * dx); } catch (e) { heights[k] = 0; }
+        heights[k] = null; if (++fehl <= 80) try { heights[k] = await GeoAdmin.height(x0 + i * dx, y0 + j * dx); } catch (e) { fehl += 10; }
       }
-      const valid = heights.filter(h => h != null);
+      const valid = heights.filter(h => h != null && !isNaN(h));
+      // nie Höhe 0 einsetzen: ohne genug Werte Fehler melden, sonst nächsten Nachbarn übernehmen
+      if (valid.length < n * n * 0.6) throw new Error('Geländemodell unvollständig');
+      const roh = heights.slice();
+      for (let k = 0; k < heights.length; k++) if (roh[k] == null || isNaN(roh[k])) {
+        const i = k % n, j = Math.floor(k / n); let bd = Infinity;
+        roh.forEach((h, q) => { if (h == null || isNaN(h)) return; const d = Math.hypot(q % n - i, Math.floor(q / n) - j); if (d < bd) { bd = d; heights[k] = h; } });
+      }
       return { origin: [x0, y0], dx, n, heights, min: Math.min(...valid), max: Math.max(...valid), source: 'swissALTI3D (geo.admin.ch)' };
     },
     wmsUrl(layer, bbox, w, h, fmt = 'image/png') {
@@ -327,7 +335,7 @@
     const sys = /PBG/i.test(label + (z && z.typ_kantonal_bezeichnung)) ? 'PBG' : /BauG/i.test(label + (z && z.typ_kantonal_bezeichnung)) ? 'BauG' : null;
     return {
       loaded: new Date().toISOString(), source: 'Nutzungsplanung (kantonal/kommunal) via geodienste.ch',
-      zone: z ? { label: label.replace(/^(BauG|PBG)_/, ''), raw: label, kantonal: (z.typ_kantonal_bezeichnung || '').replace(/^(BauG|PBG)_/, ''), haupt: z.hauptnutzung_bezeichnung, share: zones[0].a / A, docs: docsOf(z), status: z.rechtsstatus, others: zones.slice(1).map(o => (o.p.typ_kommunal_bezeichnung || '').replace(/^(BauG|PBG)_/, '')) } : null,
+      zone: z ? { label: label.replace(/^(BauG|PBG)_/, ''), raw: label, kantonal: (z.typ_kantonal_bezeichnung || '').replace(/^(BauG|PBG)_/, ''), haupt: z.hauptnutzung_bezeichnung, code: Number(z.hauptnutzung_code) || 0, share: zones[0].a / A, docs: docsOf(z), status: z.rechtsstatus, others: zones.slice(1).map(o => (o.p.typ_kommunal_bezeichnung || '').replace(/^(BauG|PBG)_/, '')) } : null,
       system: sys, overlays, lines
     };
   };

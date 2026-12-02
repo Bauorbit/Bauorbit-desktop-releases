@@ -25,7 +25,7 @@
       terrain: null, rules: Engine.defaultRules('W2'), buildable: null,
       variants: [], activeVariant: null, genOpts: { maxFloors: null },
       program: Plan.DEFAULT_PROGRAM.map(r => ({ ...r, id: uid('r') })), plan: Plan.emptyPlan(), placement: null, planFromVariant: null,
-      style: 'putz_holz', selections: [], costs: Engine.defaultCostParams(), images: []
+      style: 'putz_holz', selections: [], costs: Engine.defaultCostParams(), images: [], schedule: { start: '', months: {} }
     };
   }
 
@@ -46,8 +46,14 @@
       if (last && this.projects.find(p => p.id === last)) await this.open(last, false);
       $('#btn-projects').onclick = () => this.go('projects');
       this.renderNav(); this.go(this.project ? (await Store.getSetting('lastStep', 'parcel')) : 'projects');
-      window.addEventListener('beforeunload', e => { if (this.dirty) { this.saveNow(); } });
+      for (const ev of ['beforeunload', 'pagehide']) window.addEventListener(ev, () => { if (this.dirty) this.saveNow(); });
+      document.addEventListener('visibilitychange', () => { if (document.hidden && this.dirty) this.saveNow(); });
     },
+
+    /** nur Web-Links bzw. eingebettete Bilder und Hex-Farben aus Importen zulassen */
+    safeLink(u) { return /^https?:\/\//i.test(u || '') ? esc(u) : ''; },
+    safeImg(u) { return /^(data:image\/|https?:\/\/)[^"'()\s]+$/i.test(u || '') ? u : ''; },
+    safeCol(c) { return /^#[0-9a-f]{3,8}$/i.test(c || '') ? c : ''; },
 
     /* ---------- Speicher ---------- */
     markDirty() {
@@ -79,7 +85,12 @@
     migrate(p) {
       const d = newProject(this.settings);
       for (const k of Object.keys(d)) if (p[k] === undefined) p[k] = d[k];
-      p.costs = Object.assign(Engine.defaultCostParams(), p.costs); return p;
+      p.costs = Object.assign(Engine.defaultCostParams(), p.costs);
+      // Musterwerte früherer Versionen: Überbauungsziffer gibt es im PBG nicht
+      if (p.rules && p.rules.system !== 'BauG' && !p.rulesConfirmed && /^Musterwerte PBG/.test(p.rules.source || '')) p.rules.uez = null;
+      // Kennzahlen mit aktuellem Rechenweg neu bestimmen
+      if (p.parcel.polygon.length > 2) for (const v of p.variants || []) { try { Engine.evaluate(v, p); } catch (e) { console.warn('Variante nicht neu berechenbar', e); } }
+      return p;
     },
     async create() { const p = newProject(this.settings); this.project = p; await this.saveNow(); await this.open(p.id); },
     get catalogMap() { return Object.fromEntries(this.catalog.map(c => [c.id, c])); },
@@ -160,9 +171,13 @@
       const i = document.createElement('input'); i.type = 'file'; i.accept = '.json'; i.onchange = async () => {
         try {
           const data = JSON.parse(await i.files[0].text());
-          if (data.format === 'baucockpit-backup') { await Store.importAll(data); location.reload(); return; }
-          if (!data.parcel || !data.id) throw new Error('Keine Baucockpit-Projektdatei');
-          if (this.projects.find(p => p.id === data.id)) data.id = uid('p');
+          if (data.format === 'baucockpit-backup') {
+            const neuer = (data.projects || []).filter(q => this.projects.some(p => p.id === q.id && p.updated > (q.updated || '')));
+            const r = await this.dialog('Sicherung einlesen?', `<p>${(data.projects || []).length} Projekte, ${(data.catalog || []).length} Produkte. Vorhandene mit gleicher Kennung werden ersetzt.</p>${neuer.length ? `<p class="note warn small">${neuer.length} Projekt(e) sind auf diesem Gerät neuer als in der Sicherung: ${neuer.map(p => esc(p.name)).join(', ')}</p>` : ''}`, [{ label: 'Abbrechen' }, { label: 'Einlesen', primary: true }]);
+            if (r.i !== 1) return; this.dirty = false; clearTimeout(this._st); await Store.importAll(data); location.reload(); return;
+          }
+          if (!data.parcel || !Array.isArray(data.parcel.polygon) || !data.id) throw new Error('Keine Baucockpit-Projektdatei');
+          data.id = uid('p'); data.name = String(data.name || 'Import'); data.meta = data.meta || {}; data.updated = new Date().toISOString();
           await Store.put('projects', data); this.projects.unshift(data); await this.open(data.id);
           this.toast('Projekt importiert');
         } catch (e) { this.toast('Import fehlgeschlagen: ' + e.message); }
@@ -240,6 +255,7 @@
       $('#manualOk').onclick = async () => {
         const pts = $('#manual').value.split(/\n/).map(l => l.split(/[,;\s]+/).filter(Boolean).map(Number)).filter(a => a.length >= 2 && !isNaN(a[0]) && !isNaN(a[1])).map(a => a[0] < a[1] ? [a[1], a[0]] : [a[0], a[1]]);
         if (pts.length < 3) return this.toast('Mindestens 3 Punkte (E, N) erfassen');
+        this.resetSite(); p.planning = null;
         p.parcel = { polygon: G.ensureCCW(pts), number: p.parcel.number || '', egrid: '', gemeinde: p.parcel.gemeinde || '', canton: 'SG', area: 0, source: 'Manuelle Erfassung' };
         p.parcel.area = G.absArea(p.parcel.polygon);
         const h = Number($('#manualH').value);
@@ -248,11 +264,14 @@
         this.afterParcel(); this.drawParcelOnMap(true);
       };
     },
+    /** Andere Parzelle: Baurechts-Bestätigung, Umgebung und Erschliessung gehören zur alten */
+    resetSite() { const p = this.project; p.rulesConfirmed = false; p.context = null; p.site = { parking: (p.site && p.site.parking) || 'none' }; },
     async loadParcel(E, N) {
       const p = this.project; const prog = $('#prog'); prog.hidden = false; prog.firstElementChild.style.width = '10%';
       try {
         const par = await GeoAdmin.parcelAt(E, N);
         prog.firstElementChild.style.width = '30%';
+        if (par.egrid !== p.parcel.egrid || par.number !== p.parcel.number) this.resetSite();
         const [zone, gem] = await Promise.all([GeoAdmin.zoneAt(...G.centroid(par.polygon)), GeoAdmin.gemeindeAt(E, N)]);
         p.parcel = { polygon: par.polygon, number: par.number, egrid: par.egrid, gemeinde: (gem && gem.name) || (zone && zone.gemeinde) || '', bfs: gem && gem.bfs, canton: par.canton || 'SG', area: G.absArea(par.polygon), zone, raw: par.raw, source: 'Amtliche Vermessung via geo.admin.ch', loaded: new Date().toISOString() };
         prog.firstElementChild.style.width = '40%';
@@ -276,12 +295,12 @@
     matchOwnZone() {
       const p = this.project; const lab = (p.planning && p.planning.zone && p.planning.zone.label) || '';
       const z = (this.settings.zones || []).find(z => z.bfs && String(z.bfs) === String(p.parcel.bfs) && z.zoneLabel && z.zoneLabel === lab);
-      if (!z) return null; const { key, name, bfs, zoneLabel, note, ...vals } = z; return Object.assign(vals, { zoneKey: key, zoneName: name, source: 'eigene Zonenvorlage (' + (z.note || 'gespeichert') + ')' });
+      if (!z) return null; const { key, name, bfs, zoneLabel, src, ...vals } = z; return Object.assign(vals, { zoneKey: key, zoneName: name, source: 'eigene Zonenvorlage (' + (src || vals.note || 'gespeichert') + ')' });
     },
     planningHtml(compact) {
       const pl = this.project.planning;
       if (!pl) return `<div class="note warn small">Nutzungsplanung noch nicht geladen. <button class="btn sm" id="plLoad">Jetzt laden</button></div>`;
-      const link = d => d.link ? `<a href="${esc(d.link)}" target="_blank">${esc(d.titel || 'Dokument')}</a>` : esc(d.titel || '');
+      const link = d => this.safeLink(d.link) ? `<a href="${this.safeLink(d.link)}" target="_blank" rel="noopener">${esc(d.titel || 'Dokument')}</a>` : esc(d.titel || '');
       const z = pl.zone;
       const snp = pl.overlays.filter(o => o.snp), ov = pl.overlays.filter(o => !o.snp), bl = pl.lines;
       return `<table class="t">
@@ -364,15 +383,16 @@
           <div class="card stack">
             <h3>Zone & Masse</h3>
             <label class="f"><span>Vorlage</span><select id="zsel"><option value="">– Vorlage wählen –</option>${grps.map(g => `<optgroup label="${esc(g)}">${opts.filter(o => o.grp === g).map(o => `<option value="${esc(o.key)}" ${o.key === r.zoneKey ? 'selected' : ''}>${esc(o.name)}</option>`).join('')}</optgroup>`).join('')}</select></label>
-            <div class="note small ${/Muster|Annahme/.test(r.source || '') ? 'warn' : ''}"><b>Quelle:</b> ${esc(r.source || '–')}${r.sourceUrl ? ` · <a href="${esc(r.sourceUrl)}" target="_blank">Baureglement ↗</a>` : ''}</div>
+            <div class="note small ${/Muster|Annahme|prüfen|verifiziert/.test(r.source || '') ? 'warn' : ''}"><b>Quelle:</b> ${esc(r.source || '–')}${r.sourceUrl ? ` · <a href="${esc(r.sourceUrl)}" target="_blank">Baureglement ↗</a>` : ''}</div>
             <div class="row"><span class="small muted">Rechtsgrundlage</span><button class="btn sm ${bauG ? '' : 'on'}" data-sys="PBG">PBG (neu)</button><button class="btn sm ${bauG ? 'on' : ''}" data-sys="BauG">BauG (alt)</button></div>
             <div class="fields">
               <label class="f" style="grid-column:1/-1"><span>Bezeichnung</span><input type="text" data-k="rules.zoneName"></label>
               ${f('vg', 'Vollgeschosse max.', 1)}
               ${bauG ? f('gaKlein', 'Grenzabstand klein [m]') + f('gaGross', 'Grenzabstand gross [m]') + f('gbh', 'Gebäudehöhe [m]') + f('firsth', 'Firsthöhe [m]') + f('gl', 'Gebäudelänge [m]', 0.5) + f('az', 'Ausnützungsziffer', 0.01, 'keine')
-                : f('ga', 'Grenzabstand [m]') + f('gh', 'Gesamthöhe [m]') + f('fh', 'Fassadenhöhe [m]') + f('gl', 'Gebäudelänge [m]', 0.5) + f('uez', 'Überbauungsziffer', 0.01, 'keine') + f('bmz', 'Baumassenziffer', 0.1, 'keine') + f('gfz', 'Grünflächenziffer min.', 0.01, 'keine')}
+                : f('ga', 'Grenzabstand [m]') + f('gaGross', 'Grenzabstand gross [m]', 0.1, 'keiner') + f('gh', 'Gesamthöhe [m]') + f('fh', 'Fassadenhöhe [m]') + f('gl', 'Gebäudelänge [m]', 0.5) + f('bmz', 'Baumassenziffer', 0.1, 'keine') + f('gfz', 'Grünflächenziffer min.', 0.01, 'keine')}
             </div>
-            ${bauG ? `<div class="small muted">Mehrlängenzuschlag: ab ${r.mlz ? r.mlz.from : 20} m je ${r.mlz ? r.mlz.f : 0.25} m, max. ${r.mlz ? r.mlz.max : 6} m auf den Grenzabstand. Grosser Grenzabstand auf der Hauptwohnseite (Garten-/Talseite).</div>` : ''}
+            ${r.note ? `<div class="note warn small">${esc(r.note)}</div>` : ''}
+            ${bauG ? `<div class="small muted">${r.mlz ? `Mehrlängenzuschlag: ab ${r.mlz.from} m, ${fN(r.mlz.f, 2)} × Mehrlänge${r.mlz.max < 99 ? `, max. ${r.mlz.max} m` : ''} auf den Grenzabstand.` : 'Kein Mehrlängenzuschlag.'}${r.mhz ? ` Mehrhöhenzuschlag ab ${r.mhz.from} m.` : ''} Grosser Grenzabstand auf der Hauptwohnseite (wählbar in Schritt 3).</div>` : '<div class="small muted">Das PBG kennt weder Überbauungs- noch Ausnützungsziffer. Vollgeschosse sind hier nur eine Entwurfsannahme.</div>'}
             <details><summary class="small muted" style="cursor:pointer">Annahmen Volumen & Terrain</summary>
               <div class="fields" style="margin-top:8px">
                 ${f('floorHeight', 'Geschosshöhe [m]', 0.05)}${f('sockel', 'Sockel über Terrain [m]', 0.05)}${f('roofBuildup', 'Dachaufbau [m]', 0.05)}
@@ -385,16 +405,23 @@
           <div class="stack">
             <div class="card"><div class="row between"><h3 style="margin:0">Planungsinhalte auf der Parzelle</h3><button class="btn sm" id="plReload">Neu laden</button></div><div style="margin-top:8px">${this.planningHtml(false)}</div></div>
             <div class="card"><h3>Was ist auf dieser Parzelle möglich?</h3><div id="pot"></div></div>
+            <div class="card"><h3>Nicht automatisch geprüft</h3><ul class="small" style="margin:0;padding-left:18px;line-height:1.6">
+              <li>Waldabstand 15 m ab Stockgrenze (Art. 91 PBG), Gewässerraum bzw. 5 m Abstand ohne festgelegten Raum (Art. 90)</li>
+              <li>Strassenabstand und Sichtzonen (Strassengesetz, Baureglement), Anzahl Pflichtparkplätze</li>
+              <li>Gebäudeabstand auf dem gleichen Grundstück (Art. 93), Brandschutzabstand VKF, bestehende Bauten</li>
+              <li>Naturgefahren, Lärm (Empfindlichkeitsstufe), Grundwasser, Altlasten, Ortsbild und Denkmalschutz</li>
+              <li>Dienstbarkeiten im Grundbuch (Näher-/Grenzbaurechte, Durchleitungen)</li>
+              <li>Zonenrevision: Gemeinden passen ihre Rahmennutzungspläne bis Ende September 2029 ans PBG an (Art. 175) – Stand bei der Gemeinde erfragen</li></ul></div>
             <div class="card"><h3>Baufeld</h3><canvas class="sitecv" id="bf" style="height:340px;cursor:default"></canvas>
               <div class="row small muted" style="margin-top:6px"><span style="color:#d0462f">━</span> Parzelle <span style="color:#2d6a8f">┅</span> Baufeld <span style="color:#b3261e">─ · ─</span> Baulinie <span style="color:#7a3fb0">┅</span> Sondernutzungsplan <span style="color:#2f7fb8">▒</span> Gewässerraum</div></div>
           </div>
         </div></div>`;
-      const upd = () => { this.renderPotential(); this.drawSite($('#bf'), { buildableOnly: true }); this.renderNav(); };
+      const upd = () => { for (const v of p.variants) Engine.evaluate(v, p); this.renderPotential(); this.drawSite($('#bf'), { buildableOnly: true }); this.renderNav(); };
       this.bind(main, upd);
       $('#zsel').onchange = e => {
         const k = e.target.value; if (!k) return; let z;
-        if (lib && k.startsWith(p.parcel.bfs + '-')) { const zk = k.split('-').slice(1).join('-'); const lz = lib.zones[zk]; z = Object.assign(Engine.defaultRules('B-W2'), lz, { system: lib.system, zoneKey: k, zoneName: `${lib.name}: ${lz.name}`, ga: lz.gaKlein ?? lz.ga, gh: lz.firsth ?? lz.gh, fh: lz.gbh ?? lz.fh, mlz: lib.mlz || null, source: lib.source, sourceUrl: lib.url }); }
-        else if ((this.settings.zones || []).some(x => x.key === k)) { const own = (this.settings.zones || []).find(x => x.key === k); const { key, name, bfs, zoneLabel, note, ...vals } = own; z = Object.assign({}, r, vals, { zoneKey: key, zoneName: name, source: 'eigene Vorlage' }); }
+        if (lib && k.startsWith(p.parcel.bfs + '-')) { const zk = k.split('-').slice(1).join('-'); z = Engine.muniRules(p.parcel.bfs, zk); }
+        else if ((this.settings.zones || []).some(x => x.key === k)) { const own = (this.settings.zones || []).find(x => x.key === k); const { key, name, bfs, zoneLabel, src, ...vals } = own; z = Object.assign({}, r, vals, { zoneKey: key, zoneName: name, source: 'eigene Vorlage' }); }
         else z = Engine.defaultRules(k);
         p.rules = Object.assign(z, { floorHeight: r.floorHeight, roofBuildup: r.roofBuildup, hardscape: r.hardscape }); p.variants = []; this.markDirty(); this.go('rules');
       };
@@ -404,8 +431,8 @@
       $('#saveZone').onclick = async () => {
         const res = await this.dialog('Zonenvorlage speichern', `<p class="small">Die Vorlage wird bei Parzellen in ${esc(p.parcel.gemeinde || 'dieser Gemeinde')} mit gleicher Zonenbezeichnung automatisch angewendet.</p><label class="f"><span>Name</span><input type="text" name="n" value="${esc((p.parcel.gemeinde ? p.parcel.gemeinde + ': ' : '') + r.zoneName)}"></label><label class="f" style="margin-top:8px"><span>Quelle / Bemerkung</span><input type="text" name="q" value="Baureglement ${esc(p.parcel.gemeinde || '')}"></label>`, [{ label: 'Abbrechen' }, { label: 'Speichern', primary: true }]);
         if (res.i !== 1) return;
-        const keys = ['system', 'vg', 'gl', 'ga', 'gh', 'fh', 'uez', 'bmz', 'gfz', 'gaKlein', 'gaGross', 'gbh', 'firsth', 'az', 'mlz', 'abgrabMax', 'aufschMax'];
-        const z = { key: 'u' + Date.now().toString(36), name: res.vals.n, note: res.vals.q, bfs: p.parcel.bfs, zoneLabel: (p.planning && p.planning.zone && p.planning.zone.label) || '' }; keys.forEach(k => z[k] = r[k]);
+        const keys = ['system', 'vg', 'gl', 'ga', 'gh', 'fh', 'uez', 'bmz', 'gfz', 'gaKlein', 'gaGross', 'gbh', 'firsth', 'az', 'mlz', 'mhz', 'gt', 'knMax', 'note', 'abgrabMax', 'aufschMax'];
+        const z = { key: 'u' + Date.now().toString(36), name: res.vals.n, src: res.vals.q, bfs: p.parcel.bfs, zoneLabel: (p.planning && p.planning.zone && p.planning.zone.label) || '' }; keys.forEach(k => z[k] = r[k]);
         this.settings.zones = (this.settings.zones || []).concat(z); await Store.setSetting('office', this.settings); r.zoneKey = z.key; r.source = 'eigene Vorlage (' + res.vals.q + ')'; this.markDirty(); this.toast('Vorlage gespeichert'); this.go('rules');
       };
       requestAnimationFrame(upd);
@@ -414,11 +441,12 @@
       const p = this.project, r = p.rules; const A = p.parcel.area || G.absArea(p.parcel.polygon);
       const bf = Engine.buildableArea(p, 0); p.buildable = bf || null;
       const bfA = bf ? G.absArea(bf) : 0; const sl = Geo.slopeOf(p.terrain, p.parcel.polygon);
-      const hLim = r.system === 'BauG' ? r.gbh : r.gh;
+      const hLim = (r.system === 'BauG' ? r.gbh : r.gh) ?? Infinity;
       const floorsH = Math.max(1, Math.floor((hLim - r.sockel - r.roofBuildup) / r.floorHeight + 1e-6)); const floors = Math.min(r.vg || 9, floorsH);
       const maxFpU = r.uez != null ? r.uez * A : bfA; const maxV = r.bmz != null ? r.bmz * A : null;
       const maxFpAZ = r.system === 'BauG' && r.az ? r.az * A / (floors * 0.9) : Infinity;
-      const maxFp = Math.min(bfA, maxFpU, maxFpAZ, maxV ? maxV / (floors * r.floorHeight + r.roofBuildup + r.sockel) : Infinity);
+      const maxFpG = r.gfz != null ? Math.max(0, (1 - r.gfz) * A - (r.hardscape != null ? r.hardscape : 25 + A * 0.06)) : Infinity;
+      const maxFp = Math.min(bfA, maxFpU, maxFpAZ, maxFpG, maxV ? maxV / (floors * r.floorHeight + r.roofBuildup + r.sockel) : Infinity);
       const gfMax = maxFp * floors;
       const npH = p.terrain ? Geo.terrainAt(p.terrain, ...G.centroid(p.parcel.polygon)) : null;
       $('#pot').innerHTML = `<div class="kpis">
@@ -428,10 +456,10 @@
         <div class="kpi"><b>${floors}</b><span>Geschosse (Höhe / Zone)</span></div>
         <div class="kpi"><b>≈ ${fN(gfMax, 0)} m²</b><span>Geschossfläche theoretisch</span></div>
         ${maxV ? `<div class="kpi"><b>${fN(maxV, 0)} m³</b><span>Baumasse max. (BMZ)</span></div>` : ''}
-        <div class="kpi"><b>${npH ? fN(npH + r.gh, 1) : '–'}</b><span>höchster Punkt m ü.M. (bei NP im Schwerpunkt)</span></div>
+        <div class="kpi"><b>${npH && r.gh != null ? fN(npH + r.gh, 1) : '–'}</b><span>höchster Punkt m ü.M. (bei NP im Schwerpunkt)</span></div>
       </div>
       <p class="small" style="margin:10px 0 0">${sl.pct > 10 ? `<span class="chip warn">Hanglage ${fN(sl.pct, 1)} %</span> Fassadenhöhe talseits wird massgebend; Staffel- oder Terrassenhaus prüfen. ` : sl.pct > 4 ? `<span class="chip info">leichte Neigung ${fN(sl.pct, 1)} %</span> ` : `<span class="chip ok">eben</span> `}
-      ${!bf ? '<span class="chip fail">Kein Baufeld – Grenzabstand zu gross für Parzelle</span>' : ''}</p>`;
+      ${p.planning && p.planning.zone && p.planning.zone.code >= 20 ? `<span class="chip fail">ausserhalb der Bauzone: ${esc(p.planning.zone.label)}</span> ` : ''}${!bf ? '<span class="chip fail">Kein Baufeld – Grenzabstand zu gross für Parzelle</span>' : ''}</p>`;
     },
     /** 2D-Situation (Parzelle, Baufeld, Variante) */
     drawSite(cv, { buildableOnly, variant, interactive } = {}) {
@@ -474,7 +502,7 @@
         for (const part of variant.parts) { path(part.poly); ctx.fillStyle = variant.ok ? 'rgba(47,125,79,.28)' : 'rgba(179,38,30,.25)'; ctx.fill(); ctx.strokeStyle = '#1f2321'; ctx.lineWidth = 1.6; ctx.stroke(); }
         const m = variant.metrics;
         if (m) for (const e of m.edges) if (e.p) {
-          const A = T(e.p), B = T(e.q); ctx.strokeStyle = e.d < p.rules.ga - 0.05 ? '#b3261e' : '#2d6a8f'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
+          const A = T(e.p), B = T(e.q); ctx.strokeStyle = e.d < (e.edge === m.frontEdge ? Engine.gaG(p.rules) : Engine.gaK(p.rules)) + (m.zuschlag || 0) - 0.05 ? '#b3261e' : '#2d6a8f'; ctx.lineWidth = 1; ctx.beginPath(); ctx.moveTo(A[0], A[1]); ctx.lineTo(B[0], B[1]); ctx.stroke();
           ctx.fillStyle = ctx.strokeStyle; ctx.font = '600 11px Segoe UI'; ctx.fillText(fN(e.d, 2), (A[0] + B[0]) / 2, (A[1] + B[1]) / 2 - 3);
         }
       }
@@ -492,7 +520,7 @@
         <div class="row between"><div><h1>3 · Varianten im Gelände</h1><p class="lead">Regelkonforme Baukörper werden automatisch ins Baufeld gesetzt und gegen die Zonenvorschriften geprüft. Die aktive Variante lässt sich im Lageplan verschieben und drehen – die Prüfung läuft live mit.</p></div>
         <div class="row"><label class="f" style="width:130px"><span>Geschosse max.</span><input type="number" min="1" max="8" id="mf" value="${p.genOpts.maxFloors || ''}" placeholder="auto"></label><button class="btn primary" id="gen">${p.variants.length ? 'Neu generieren' : 'Varianten generieren'}</button></div></div>
         <div class="card" id="typo" style="margin-bottom:14px"></div>
-        <div id="vlist"></div>
+        <div id="vlist"></div><div id="vcmp"></div>
         <div class="grid g2" style="margin-top:16px" id="vdetail"></div></div>`;
       this.renderTypology();
       $('#gen').onclick = () => {
@@ -523,15 +551,17 @@
           ${t.roof === 'sattel' || t.roof === 'pult' ? `<label class="f"><span>Neigung [°]</span><input type="number" id="ty_pitch" value="${t.pitch}" step="1" min="5" max="50"></label><label class="f"><span>Kniestock [m]</span><input type="number" id="ty_kn" value="${t.kn}" step="0.1" min="0" max="2"></label>` : ''}
           <label class="f"><span>Parkierung</span><select id="ty_park">${Object.entries(Engine.PARKING).map(([k, n]) => `<option value="${k}" ${p.site.parking === k ? 'selected' : ''}>${n}</option>`).join('')}</select></label>
           <label class="f"><span>Erschliessung (Strasse)</span><select id="ty_edge">${p.parcel.polygon.map((_, i) => `<option value="${i}" ${i === ae ? 'selected' : ''}>${this.edgeLabel(i)}</option>`).join('')}</select></label>
+          ${Engine.gaG(p.rules) > Engine.gaK(p.rules) ? `<label class="f"><span>Hauptwohnseite (grosser Grenzabstand)</span><select id="ty_front"><option value="">automatisch (Seite ${Engine.frontEdge(p) + 1})</option>${p.parcel.polygon.map((_, i) => `<option value="${i}" ${p.site.frontEdge === i ? 'selected' : ''}>${this.edgeLabel(i)}</option>`).join('')}</select></label>` : ''}
         </div>`;
       const apply = (regen) => {
-        p.typology = { use: $('#ty_use').value, ug: $('#ty_ug').value === '1', roof: $('#ty_roof').value, pitch: Number(($('#ty_pitch') || {}).value) || (($('#ty_roof').value === 'pult') ? 12 : 30), kn: Number(($('#ty_kn') || {}).value) || 1.0 };
-        p.site.parking = $('#ty_park').value; p.site.accessEdge = Number($('#ty_edge').value); p.sizeMode = $('#ty_size').value;
+        const roof = $('#ty_roof').value, knEl = $('#ty_kn'), gleich = roof === t.roof; // anderer Dachtyp → passende Standardneigung
+        p.typology = { use: $('#ty_use').value, ug: $('#ty_ug').value === '1', roof, pitch: (gleich && Number(($('#ty_pitch') || {}).value)) || (roof === 'pult' ? 12 : 30), kn: knEl && knEl.value !== '' ? Math.max(0, Number(knEl.value)) : Math.min(1.0, p.rules.knMax || 1.0) };
+        p.site.parking = $('#ty_park').value; p.site.accessEdge = Number($('#ty_edge').value); if ($('#ty_front')) p.site.frontEdge = $('#ty_front').value === '' ? null : Number($('#ty_front').value); p.sizeMode = $('#ty_size').value;
         if (regen) { $('#gen').click(); }
         else { for (const v of p.variants) Engine.applyTypology(v, p, p.typology); const av = p.variants.find(x => x.id === p.activeVariant); if (av) { Engine.computeExtras(p, av); Engine.evaluate(av, p); } this.renderVariants(); }
         p.planFromVariant = null; this.markDirty(); this.renderTypology();
       };
-      ['#ty_use', '#ty_ug', '#ty_roof', '#ty_pitch', '#ty_kn', '#ty_park', '#ty_edge'].forEach(id => { const el = $(id); if (el) el.onchange = () => apply(['#ty_park', '#ty_ug', '#ty_use', '#ty_edge'].includes(id)); });
+      ['#ty_use', '#ty_ug', '#ty_roof', '#ty_pitch', '#ty_kn', '#ty_park', '#ty_edge', '#ty_front'].forEach(id => { const el = $(id); if (el) el.onchange = () => apply(['#ty_park', '#ty_ug', '#ty_use', '#ty_edge', '#ty_front'].includes(id)); });
       $('#ty_size').onchange = () => apply(true);
     },
     variantSvg(v) {
@@ -542,8 +572,17 @@
         ${p.buildable ? `<polygon points="${P(p.buildable)}" fill="none" stroke="#2d6a8f" stroke-width="${sw}" stroke-dasharray="${sw * 4} ${sw * 3}"/>` : ''}
         ${v.parts.map((pt, i) => `<polygon points="${P(pt.poly)}" fill="${v.ok ? 'rgba(47,125,79,' : 'rgba(179,38,30,'}${0.25 + i * 0.12})" stroke="#1f2321" stroke-width="${sw * 1.2}"/>`).join('')}</svg>`;
     },
+    /** Alle Varianten nebeneinander inkl. Grobkosten */
+    renderCompare() {
+      const p = this.project, el = $('#vcmp'); if (!el) return; if (p.variants.length < 2) { el.innerHTML = ''; return; }
+      const rows = p.variants.map(v => ({ v, m: v.metrics, c: Engine.estimateCosts(p, this.catalogMap, v.id) })).filter(r => r.c);
+      const ok = rows.filter(r => r.v.ok); const bestK = Math.min(...ok.map(r => r.c.total / r.m.hnfEst)), bestF = Math.max(...ok.map(r => r.m.hnfEst));
+      el.innerHTML = `<div class="card" style="margin-top:16px;overflow-x:auto"><h3>Variantenvergleich</h3><table class="t"><tr><th>Variante</th><th>Baurecht</th><th class="r">Geschosse</th><th class="r">Grundfläche</th><th class="r">GF</th><th class="r">≈ HNF</th><th class="r">GV</th><th class="r">Grünfläche</th><th class="r">Anlagekosten</th><th class="r">CHF/m² HNF</th></tr>
+        ${rows.map(({ v, m, c }) => { const k = c.total / m.hnfEst; return `<tr><td>${v.id === p.activeVariant ? `<b>${esc(v.name)}</b>` : esc(v.name)}</td><td><span class="chip ${v.ok ? 'ok' : 'fail'}">${v.ok ? 'konform' : 'verletzt'}</span></td><td class="r">${m.floors}</td><td class="r">${fN(m.footprintArea, 0)} m²</td><td class="r">${fN(m.gf, 0)} m²</td><td class="r">${fN(m.hnfEst, 0)} m²${v.ok && m.hnfEst === bestF ? ' <span class="chip ok">max.</span>' : ''}</td><td class="r">${fN(m.gv, 0)} m³</td><td class="r">${fN(m.gfz * 100, 0)} %</td><td class="r">${fN(c.total / 1e6, 2)} Mio.</td><td class="r">${fN(k, 0)}${v.ok && k === bestK ? ' <span class="chip ok">günstigste</span>' : ''}</td></tr>`; }).join('')}</table>
+        <p class="small muted" style="margin:8px 0 0">Kosten ±25 %, ohne Land, Parameter aus Schritt 7. HNF geschätzt (62 % der GF).</p></div>`;
+    },
     renderVariants() {
-      const p = this.project;
+      const p = this.project; this.renderCompare();
       $('#vlist').innerHTML = p.variants.length ? `<div class="variants">${p.variants.map(v => {
         const m = v.metrics; const fails = v.checks.filter(c => c.status === 'fail').length;
         return `<div class="vcard ${v.id === p.activeVariant ? 'on' : ''}" data-id="${v.id}">${this.variantSvg(v)}
@@ -567,9 +606,10 @@
       const re = () => { this.markDirty(); this.drawSite(cv, { variant: v }); this.renderVariantsLight(); };
       $$('[data-rot]').forEach(b => b.onclick = () => { Engine.transformVariant(v, p, 0, 0, Number(b.dataset.rot) * Math.PI / 180); this.renderVariants(); this.markDirty(); });
       let drag = null;
-      cv.onmousedown = e => { drag = { x: e.offsetX, y: e.offsetY }; cv.style.cursor = 'grabbing'; };
-      cv.onmousemove = e => { if (!drag) return; const s = cv._T.s; const dx = (e.offsetX - drag.x) / s, dy = -(e.offsetY - drag.y) / s; if (Math.hypot(dx, dy) < 0.1) return; Engine.transformVariant(v, p, dx, dy, 0); drag = { x: e.offsetX, y: e.offsetY }; re(); };
-      cv.onmouseup = cv.onmouseleave = () => { if (drag) { drag = null; cv.style.cursor = 'grab'; this.renderVariants(); } };
+      cv.style.touchAction = 'none';
+      cv.onpointerdown = e => { drag = { x: e.offsetX, y: e.offsetY }; cv.setPointerCapture(e.pointerId); cv.style.cursor = 'grabbing'; };
+      cv.onpointermove = e => { if (!drag) return; const s = cv._T.s; const dx = (e.offsetX - drag.x) / s, dy = -(e.offsetY - drag.y) / s; if (Math.hypot(dx, dy) < 0.1) return; Engine.transformVariant(v, p, dx, dy, 0); drag = { x: e.offsetX, y: e.offsetY }; re(); };
+      cv.onpointerup = cv.onpointercancel = () => { if (drag) { drag = null; cv.style.cursor = 'grab'; this.renderVariants(); } };
       $('#nf').onchange = e => { const n = Math.max(1, Number(e.target.value)); if (v.type === 'terrasse') { this.toast('Terrassenhaus: Stufen über «Neu generieren» anpassen'); return; } v.parts.filter(x => !x.attika).forEach(x => x.nf = n); Engine.applyTypology(v, p, p.typology); p.planFromVariant = null; this.markDirty(); this.renderVariants(); };
       $('#to3d').onclick = () => this.go('v3d');
       $('#toPlan').onclick = async () => {
@@ -738,7 +778,7 @@
       const p = this.project;
       main.innerHTML = `<div class="page"><h1>6 · Bilder & Katalog</h1><p class="lead">Aufnahmen aus dem Modell, Vorlagen für fotorealistische Visualisierung (Lumion oder KI-Bildgenerator) und Material-/Produktentscheide der Bauherrschaft.</p>
         <div class="card"><div class="row between"><h2 style="margin:0">Galerie</h2><button class="btn sm" onclick="App.go('v3d')">Neue Aufnahme im 3D</button></div>
-          <div style="margin-top:12px">${p.images.length ? `<div class="gallery">${p.images.map(im => `<figure><img src="${im.url}" alt=""><figcaption><span>${esc(im.title)}</span><span class="row"><button class="btn sm ghost" data-dl="${im.id}" title="Herunterladen">↓</button><button class="btn sm ghost" data-rm="${im.id}" title="Entfernen">✕</button></span></figcaption></figure>`).join('')}</div>` : '<div class="empty small">Noch keine Bilder. Im 3D eine Ansicht wählen und «Bild aufnehmen».</div>'}</div></div>
+          <div style="margin-top:12px">${p.images.length ? `<div class="gallery">${p.images.map(im => `<figure><img src="${this.safeImg(im.url)}" alt=""><figcaption><span>${esc(im.title)}</span><span class="row"><button class="btn sm ghost" data-dl="${im.id}" title="Herunterladen">↓</button><button class="btn sm ghost" data-rm="${im.id}" title="Entfernen">✕</button></span></figcaption></figure>`).join('')}</div>` : '<div class="empty small">Noch keine Bilder. Im 3D eine Ansicht wählen und «Bild aufnehmen».</div>'}</div></div>
         <div class="grid g2" style="margin-top:16px">
           <div class="card stack"><h2 style="margin:0">Fotorealistische Visualisierung</h2>
             <p class="small muted" style="margin:0">Variante A – Lumion: Modell als DAE exportieren, in Lumion importieren (Meter, Y oben). Ursprung = Parzellenschwerpunkt, damit Gelände und Gebäude deckungsgleich sind.</p>
@@ -763,7 +803,7 @@
       const sel = (p.selections || []).map(s => this.catalogMap[s.catalogId]).filter(Boolean);
       const fac = sel.filter(c => c.category === 'Fassade').map(c => c.name).join(', ');
       const sl = Geo.slopeOf(p.terrain, p.parcel.polygon).pct;
-      return `Fotorealistische Architekturvisualisierung, Augenhöhe, 35 mm Objektiv. ${v ? `${v.name} (${v.metrics.floors} Geschosse, Flachdach)` : 'Einfamilienhaus'} ${sl > 8 ? 'am Hang' : 'in ebenem Gelände'} in einem Ostschweizer Wohnquartier${p.parcel.gemeinde ? ' (Region ' + p.parcel.gemeinde + ')' : ''}. Fassade: ${fac || st.name}. Grosse Holz-Metall-Fenster mit schlanken Rahmen, gepflegter Garten mit einheimischen Gehölzen, Zugangsweg zur Haustür. Stimmung: ${season}, weiches Licht, realistische Materialien, keine Personen im Vordergrund. Geometrie, Proportionen und Fensteranordnung exakt wie im Referenzbild beibehalten.`;
+      return `Fotorealistische Architekturvisualisierung, Augenhöhe, 35 mm Objektiv. ${v ? `${v.name} (${v.metrics.floors} Geschosse, ${Engine.ROOFS[(v.typ && v.typ.roof) || 'flach']})` : 'Einfamilienhaus'} ${sl > 8 ? 'am Hang' : 'in ebenem Gelände'} in einem Ostschweizer Wohnquartier${p.parcel.gemeinde ? ' (Region ' + p.parcel.gemeinde + ')' : ''}. Fassade: ${fac || st.name}. Grosse Holz-Metall-Fenster mit schlanken Rahmen, gepflegter Garten mit einheimischen Gehölzen, Zugangsweg zur Haustür. Stimmung: ${season}, weiches Licht, realistische Materialien, keine Personen im Vordergrund. Geometrie, Proportionen und Fensteranordnung exakt wie im Referenzbild beibehalten.`;
     },
     renderCatalogGrid() {
       const cats = ['Alle', ...Catalog.CATEGORIES]; const f = this._catFilter;
@@ -771,10 +811,10 @@
       $$('#cf button').forEach(b => b.onclick = () => { this._catFilter = b.dataset.c; this.renderCatalogGrid(); });
       const items = this.catalog.filter(c => f === 'Alle' || c.category === f);
       const inProj = new Set(this.project.selections.map(s => s.catalogId));
-      $('#cat').innerHTML = items.map(c => `<div class="prod"><div class="ph" style="${c.image ? `background-image:url('${c.image}')` : c.color ? `background:${c.color}` : ''}">${c.image || c.color ? '' : esc(c.category)}</div>
+      $('#cat').innerHTML = items.map(c => `<div class="prod"><div class="ph" style="${this.safeImg(c.image) ? `background-image:url('${this.safeImg(c.image)}')` : this.safeCol(c.color) ? `background:${this.safeCol(c.color)}` : ''}">${this.safeImg(c.image) || this.safeCol(c.color) ? '' : esc(c.category)}</div>
         <div class="pb"><span class="small muted">${esc(c.category)}${c.maker ? ' · ' + esc(c.maker) : ''}</span><b>${esc(c.name)}</b><span class="small muted">${esc(c.desc || '')}</span>
         <span class="price">CHF ${fN(c.price, 0)} / ${esc(c.unit)}</span>${c.seed ? '<span class="small muted">Richtpreis, inkl. MWST</span>' : ''}
-        <div class="row" style="margin-top:6px">${inProj.has(c.id) ? '<span class="chip ok">im Projekt</span>' : `<button class="btn sm primary" data-add="${c.id}">+ Zum Projekt</button>`}${c.link ? `<a class="btn sm ghost" target="_blank" href="${esc(c.link)}">↗</a>` : ''}</div></div></div>`).join('') || '<div class="empty small">Keine Produkte in dieser Kategorie.</div>';
+        <div class="row" style="margin-top:6px">${inProj.has(c.id) ? '<span class="chip ok">im Projekt</span>' : `<button class="btn sm primary" data-add="${c.id}">+ Zum Projekt</button>`}${this.safeLink(c.link) ? `<a class="btn sm ghost" target="_blank" rel="noopener" href="${this.safeLink(c.link)}">↗</a>` : ''}</div></div></div>`).join('') || '<div class="empty small">Keine Produkte in dieser Kategorie.</div>';
       $$('[data-add]').forEach(b => b.onclick = () => { const c = this.catalogMap[b.dataset.add]; const q = this.suggestQty(c); this.project.selections.push({ id: uid('s'), catalogId: c.id, qty: q, status: 'offen', allowance: 0, note: '', date: new Date().toISOString() }); this.markDirty(); this.renderCatalogGrid(); this.renderSelections(); this.renderNav(); });
     },
     suggestQty(c) {
@@ -786,27 +826,47 @@
     renderSelections() {
       const p = this.project; const el = $('#sel'); if (!el) return;
       if (!p.selections.length) { el.innerHTML = '<div class="empty small">Noch keine Produkte gewählt. Unten im Katalog «+ Zum Projekt».</div>'; return; }
-      let sum = 0;
-      el.innerHTML = `<table class="t"><tr><th>Produkt</th><th class="r">Menge</th><th>Status</th><th class="r">CHF</th><th></th></tr>${p.selections.map(s => {
-        const c = this.catalogMap[s.catalogId]; if (!c) return ''; const chf = (s.qty || 0) * (c.price || 0); sum += chf;
+      let sum = 0, diff = 0;
+      el.innerHTML = `<table class="t"><tr><th>Produkt</th><th class="r">Menge</th><th>Status</th><th class="r">CHF</th><th class="r" title="Im m³-Kennwert bereits enthaltener Betrag">Budget</th><th></th></tr>${p.selections.map(s => {
+        const c = this.catalogMap[s.catalogId]; if (!c) return ''; const weg = s.status === 'verworfen'; const chf = (s.qty || 0) * (c.price || 0), bud = Engine.selectionBudget(s, c, p.costs.standard); if (!weg) { sum += chf; diff += chf - bud; }
         return `<tr data-s="${s.id}"><td><b class="small">${esc(c.name)}</b><div class="small muted">${esc(c.category)}</div><input type="text" data-f="note" value="${esc(s.note || '')}" placeholder="Notiz / Variante" style="margin-top:3px"></td>
           <td class="r"><input type="number" data-f="qty" value="${s.qty}" style="width:70px"> <span class="small muted">${esc(c.unit)}</span></td>
           <td><select data-f="status" style="width:110px">${['offen', 'favorit', 'entschieden', 'verworfen'].map(o => `<option ${o === s.status ? 'selected' : ''}>${o}</option>`).join('')}</select></td>
-          <td class="r">${fN(chf, 0)}</td><td><button class="btn sm ghost" data-x>✕</button></td></tr>`;
-      }).join('')}<tr class="sum"><td colspan="3">Total Auswahl</td><td class="r">${fN(sum, 0)}</td><td></td></tr></table>
-      <p class="small muted">Status «entschieden» = Übergabe an Planer. Mehr-/Minderkosten fliessen in die Kosteneinschätzung (Schritt 7).</p>`;
-      $$('#sel tr[data-s]').forEach(tr => { const s = p.selections.find(x => x.id === tr.dataset.s); $$('[data-f]', tr).forEach(inp => inp.onchange = () => { s[inp.dataset.f] = inp.type === 'number' ? Number(inp.value) : inp.value; s.date = new Date().toISOString(); this.markDirty(); this.renderSelections(); }); $('[data-x]', tr).onclick = () => { p.selections = p.selections.filter(x => x !== s); this.markDirty(); this.renderSelections(); this.renderCatalogGrid && $('#cat') && this.renderCatalogGrid(); }; });
+          <td class="r">${weg ? '–' : fN(chf, 0)}</td><td class="r"><input type="number" data-f="budget" value="${s.budget ?? ''}" placeholder="${bud}" style="width:80px"></td><td><button class="btn sm ghost" data-x>✕</button></td></tr>`;
+      }).join('')}<tr class="sum"><td colspan="3">Total Auswahl</td><td class="r">${fN(sum, 0)}</td><td></td><td></td></tr><tr><td colspan="3">Mehr-/Minderkosten gegenüber Budget</td><td class="r">${diff > 0 ? '+' : ''}${fN(diff, 0)}</td><td></td><td></td></tr></table>
+      <p class="small muted">Status «entschieden» = Übergabe an Planer. Budget = im m³-Kennwert schon enthalten (leer = Richtwert je Ausbaustandard). Nur die Differenz fliesst in Schritt 7; «verworfen» zählt nicht.</p>`;
+      $$('#sel tr[data-s]').forEach(tr => { const s = p.selections.find(x => x.id === tr.dataset.s); $$('[data-f]', tr).forEach(inp => inp.onchange = () => { s[inp.dataset.f] = inp.type === 'number' ? (inp.dataset.f === 'budget' && inp.value === '' ? null : Number(inp.value)) : inp.value; s.date = new Date().toISOString(); this.markDirty(); this.renderSelections(); }); $('[data-x]', tr).onclick = () => { p.selections = p.selections.filter(x => x !== s); this.markDirty(); this.renderSelections(); this.renderCatalogGrid && $('#cat') && this.renderCatalogGrid(); }; });
     },
     pCatalog(main) {
       main.innerHTML = `<div class="page"><div class="row between"><div><h1>Katalog verwalten</h1><p class="lead">Produkte von Herstellern und Händlern erfassen – mit Preis, Einheit, Bild und Farbe (Fassaden-Farbe wird im 3D verwendet). Der Katalog gilt für alle Projekte.</p></div>
         <div class="row"><button class="btn" id="cimp">CSV importieren…</button><button class="btn" id="cexp">CSV exportieren</button><button class="btn primary" id="cadd">+ Produkt</button></div></div>
         <table class="t card" style="padding:0"><tr><th>Kategorie</th><th>Produkt</th><th>Hersteller</th><th class="r">Preis</th><th>Einheit</th><th>Farbe</th><th></th></tr>
-        ${this.catalog.map(c => `<tr><td>${esc(c.category)}</td><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.desc || '')}</div></td><td>${esc(c.maker || '')}</td><td class="r">${fN(c.price, 0)}</td><td>${esc(c.unit)}</td><td>${c.color ? `<span style="display:inline-block;width:18px;height:18px;border-radius:4px;background:${c.color};border:1px solid var(--line2)"></span>` : ''}</td><td class="r"><button class="btn sm ghost" data-ed="${c.id}">Bearbeiten</button><button class="btn sm ghost" data-de="${c.id}">✕</button></td></tr>`).join('')}</table>
+        ${this.catalog.map(c => `<tr><td>${esc(c.category)}</td><td><b>${esc(c.name)}</b><div class="small muted">${esc(c.desc || '')}</div></td><td>${esc(c.maker || '')}</td><td class="r">${fN(c.price, 0)}</td><td>${esc(c.unit)}</td><td>${this.safeCol(c.color) ? `<span style="display:inline-block;width:18px;height:18px;border-radius:4px;background:${this.safeCol(c.color)};border:1px solid var(--line2)"></span>` : ''}</td><td class="r"><button class="btn sm ghost" data-ed="${c.id}">Bearbeiten</button><button class="btn sm ghost" data-de="${c.id}">✕</button></td></tr>`).join('')}</table>
         <p class="small muted">CSV-Spalten: Kategorie;Produkt;Hersteller;Preis;Einheit;Farbe;Beschreibung;Link</p></div>`;
       $('#cadd').onclick = () => this.editProduct(); $$('[data-ed]').forEach(b => b.onclick = () => this.editProduct(this.catalogMap[b.dataset.ed]));
-      $$('[data-de]').forEach(b => b.onclick = async () => { await Store.del('catalog', b.dataset.de); this.catalog = this.catalog.filter(c => c.id !== b.dataset.de); this.go('catalog'); });
+      $$('[data-de]').forEach(b => b.onclick = async () => { const n = this.projects.filter(p => (p.selections || []).some(s => s.catalogId === b.dataset.de)).length; const r = await this.dialog('Produkt löschen?', `<p>${esc((this.catalogMap[b.dataset.de] || {}).name || '')}</p>${n ? `<p class="note warn small">In ${n} Projekt(en) gewählt – fällt dort aus Auswahl und Kosten.</p>` : ''}`, [{ label: 'Abbrechen' }, { label: 'Löschen', primary: true }]); if (r.i !== 1) return; await Store.del('catalog', b.dataset.de); this.catalog = this.catalog.filter(c => c.id !== b.dataset.de); this.go('catalog'); });
       $('#cexp').onclick = () => { const rows = [['Kategorie', 'Produkt', 'Hersteller', 'Preis', 'Einheit', 'Farbe', 'Beschreibung', 'Link'], ...this.catalog.map(c => [c.category, c.name, c.maker, c.price, c.unit, c.color, c.desc, c.link])]; Exporter.download(new Blob(['﻿' + rows.map(r => r.map(x => `"${String(x ?? '').replace(/"/g, '""')}"`).join(';')).join('\r\n')], { type: 'text/csv' }), 'Baucockpit_Katalog.csv'); };
-      $('#cimp').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,.txt'; i.onchange = async () => { const txt = (await i.files[0].text()).replace(/^﻿/, ''); const lines = txt.split(/\r?\n/).filter(Boolean); let n = 0; for (const l of lines.slice(1)) { const c = l.split(';').map(x => x.replace(/^"|"$/g, '').replace(/""/g, '"')); if (c.length < 5) continue; const it = { id: uid('c'), category: c[0], name: c[1], maker: c[2], price: Number(String(c[3]).replace(/[^\d.]/g, '')), unit: c[4], color: c[5] || '', desc: c[6] || '', link: c[7] || '', image: '' }; await Store.put('catalog', it); this.catalog.push(it); n++; } this.toast(`${n} Produkte importiert`); this.go('catalog'); }; i.click(); };
+      $('#cimp').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,.txt'; i.onchange = async () => { const txt = (await i.files[0].text()).replace(/^﻿/, ''); const rows = this.parseCsv(txt); let n = 0; for (const c of rows.slice(1)) { if (c.length < 5 || !c[1]) continue; const it = { id: uid('c'), category: c[0], name: c[1], maker: c[2], price: this.parsePrice(c[3]), unit: c[4], color: c[5] || '', desc: c[6] || '', link: c[7] || '', image: '' }; await Store.put('catalog', it); this.catalog.push(it); n++; } this.toast(`${n} Produkte importiert`); this.go('catalog'); }; i.click(); };
+    },
+    /** CSV mit ; – Strichpunkte und Umbrüche innerhalb von Anführungszeichen bleiben erhalten */
+    parseCsv(txt) {
+      const rows = []; let row = [], f = '', q = false;
+      for (let i = 0; i < txt.length; i++) {
+        const ch = txt[i];
+        if (q) { if (ch === '"') { if (txt[i + 1] === '"') { f += '"'; i++; } else q = false; } else f += ch; }
+        else if (ch === '"') q = true;
+        else if (ch === ';') { row.push(f); f = ''; }
+        else if (ch === '\n') { row.push(f.replace(/\r$/, '')); rows.push(row); row = []; f = ''; }
+        else f += ch;
+      }
+      if (f || row.length) { row.push(f); rows.push(row); }
+      return rows.filter(r => r.some(Boolean));
+    },
+    /** 1'150.50 · 1150,50 · 1.150,50 · 1,150.50 */
+    parsePrice(x) {
+      let t = String(x ?? '').replace(/[^\d.,-]/g, '').replace(/[-.,]+$/, ''); const k = t.lastIndexOf(','), d = t.lastIndexOf('.');
+      if (k > d) t = d < 0 && /,\d{3}$/.test(t) ? t.replace(/,/g, '') : t.replace(/\./g, '').replace(',', '.'); else t = t.replace(/,/g, '');
+      return Number(t) || 0;
     },
     async editProduct(c) {
       const it = c ? { ...c } : { id: uid('c'), category: 'Küche', name: '', maker: '', price: 0, unit: 'Stk', color: '', desc: '', link: '', image: '' };
@@ -848,6 +908,7 @@
           <div class="card"><h3>Kosteneinschätzung – ${esc(v.name)}</h3><div id="ctab"></div></div>
         </div>
         <div class="grid g2" style="margin-top:16px">
+          <div class="card"><h3>Grobtermine</h3><div id="sched"></div></div>
           <div class="card"><h3>Vollständigkeit Baueingabe</h3><ul class="checklist" id="chk"></ul></div>
           <div class="card stack"><h3>Ausgabe</h3>
             <button class="btn primary" id="pdf">Baueingabe-Paket (PDF)</button>
@@ -855,7 +916,7 @@
             <button class="btn" id="zip">Übergabe-Paket an Planer (ZIP)</button>
             <p class="small muted">Plannummern nach Schema <span class="mono">${esc(Exporter.planNo(p, 'GR', 1))}</span> (Projekt-Nr. – SIA-Teilphase 33 – Plantyp + Nr.). Das ZIP enthält PDF, DXF, 3D-Modell (DAE/GLB), Bilder, Raumprogramm und Entscheidliste.</p></div>
         </div></div>`;
-      const upd = () => this.renderCostTable(); this.bind(main, upd); upd(); this.renderChecklist();
+      const upd = () => this.renderCostTable(); this.bind(main, upd); upd(); this.renderChecklist(); this.renderSchedule();
       $('#pdf').onclick = () => this.withBusy($('#pdf'), async () => { const d = await this.makePdf(); d.save(`${Exporter.safeName(p.name)}_Baueingabe.pdf`); });
       $('#dxf').onclick = () => Exporter.download(new Blob([Exporter.buildDxf(p)], { type: 'application/dxf' }), `${Exporter.safeName(p.name)}_LV95.dxf`);
       $('#json').onclick = () => Exporter.download(new Blob([JSON.stringify(p, null, 1)], { type: 'application/json' }), `${Exporter.safeName(p.name)}.baucockpit.json`);
@@ -871,6 +932,17 @@
         <div class="kpi"><b>${fN(c.perM3, 0)}</b><span>CHF/m³ GV (total)</span></div><div class="kpi"><b>${fN(c.perM2, 0)}</b><span>CHF/m² GF</span></div>
         ${c.land ? `<div class="kpi"><b>${Engine.fmtCHF(c.land + c.total)}</b><span>inkl. Land</span></div>` : ''}</div>`;
     },
+    renderSchedule() {
+      const p = this.project, el = $('#sched'); if (!el) return; p.schedule = p.schedule || { start: '', months: {} };
+      const s = Engine.schedule(p), d = x => x ? x.toLocaleDateString('de-CH', { month: '2-digit', year: 'numeric' }) : '–';
+      el.innerHTML = `<label class="f" style="max-width:200px"><span>Projektstart</span><input type="date" id="sc0" value="${esc(s.start || '')}"></label>
+        <table class="t" style="margin-top:8px"><tr><th>SIA</th><th>Phase</th><th class="r">Monate</th><th class="r">von</th><th class="r">bis</th></tr>
+        ${s.rows.map(r => `<tr><td>${r.no}</td><td>${esc(r.name)}</td><td class="r"><input type="number" min="0" step="0.5" data-sc="${r.no}" value="${r.months}" style="width:64px"></td><td class="r">${d(r.von)}</td><td class="r">${d(r.bis)}</td></tr>`).join('')}
+        <tr class="sum"><td></td><td>Gesamtdauer</td><td class="r">${fN(s.total, 1)}</td><td></td><td class="r">${d(s.rows[s.rows.length - 1].bis)}</td></tr></table>
+        <p class="small muted">Richtdauern, Phasen nacheinander. Ohne Einsprachen. Geht mit ins PDF und in das Bauorbit-Projekt.</p>`;
+      $('#sc0').onchange = e => { p.schedule.start = e.target.value; this.markDirty(); this.renderSchedule(); };
+      $$('[data-sc]', el).forEach(i => i.onchange = () => { if (i.value === '') delete p.schedule.months[i.dataset.sc]; else p.schedule.months[i.dataset.sc] = Math.max(0, Number(i.value)); this.markDirty(); this.renderSchedule(); });
+    },
     renderChecklist() {
       const p = this.project; const v = p.variants.find(x => x.id === p.activeVariant);
       const items = [
@@ -878,6 +950,7 @@
         [!!p.terrain && p.terrain.source && !/Annahme|synthet/.test(p.terrain.source), 'Gelände aus swissALTI3D', p.terrain ? p.terrain.source : ''],
         [!!p.rulesConfirmed, 'Zonenwerte mit Baureglement abgeglichen', p.rules.zoneName],
         [v && v.ok, 'Variante baurechtskonform', v ? v.name : ''],
+        [v && !v.checks.some(c => c.status === 'warn'), 'Keine offenen Prüfpunkte', v ? `${v.checks.filter(c => c.status === 'warn').length} zu prüfen` : ''],
         [p.planFromVariant === p.activeVariant && p.plan.walls.length > 0, 'Grundriss aus aktiver Variante', ''],
         [p.plan.rooms.length > 0, 'Räume erfasst (Flächennachweis)', `${p.plan.rooms.length} Räume`],
         [p.plan.openings.length > 0, 'Türen/Fenster gesetzt', ''],

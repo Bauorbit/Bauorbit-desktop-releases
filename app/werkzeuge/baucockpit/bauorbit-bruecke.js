@@ -22,6 +22,9 @@
         zeilen: c.lines.map(l => ({ bkp: l.bkp, text: l.text, chf: l.chf }))
       };
     } catch (e) { console.warn('Baucockpit: Kostenschätzung nicht verfügbar', e); }
+    // Grobtermine aus Schritt 7 (nur mit gesetztem Projektstart)
+    let termine = [];
+    try { if (p.schedule && p.schedule.start) termine = Engine.schedule(p).rows.map(r => ({ datum: r.bis.toLocaleDateString('de-CH'), text: `Ende Phase ${r.no} ${r.name}` })); } catch (e) { console.warn('Baucockpit: Termine nicht verfügbar', e); }
     return {
       quelle: 'baucockpit', version: 1, exportiert: new Date().toISOString(),
       name: p.name || '', nummer: meta.projNr || '', bauherr: meta.client || '', adresse: meta.address || '', notizen: meta.notes || '',
@@ -33,9 +36,12 @@
         az: zahl(m.az, 2), uez: zahl(m.uez, 3), gesamthoehe: zahl(m.gh, 2)
       } : null,
       kosten,
-      termine: [] // Baucockpit führt (noch) keine Termine
+      termine
     };
   }
+
+  // Bauorbit schliesst das Werkzeug gleich: offene Änderungen jetzt sichern
+  window.addEventListener('message', ev => { if (ev.source === window.parent && ev.data && ev.data.typ === 'bauorbit-werkzeug-schliessen' && window.App && App.dirty) App.saveNow(); });
 
   function senden() {
     const d = daten();

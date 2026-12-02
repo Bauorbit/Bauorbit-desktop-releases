@@ -26,9 +26,9 @@
       const t = db.transaction(store, mode);
       const s = t.objectStore(store);
       let result;
-      Promise.resolve(fn(s)).then(r => { result = r; });
+      Promise.resolve(fn(s)).then(r => { result = r; }, reject);
       t.oncomplete = () => resolve(result);
-      t.onerror = () => reject(t.error);
+      t.onerror = t.onabort = () => reject(t.error || new Error('Speichern abgebrochen'));
     });
   }
   const reqP = r => new Promise((res, rej) => { r.onsuccess = () => res(r.result); r.onerror = () => rej(r.error); });
@@ -43,7 +43,7 @@
     async exportAll() {
       return {
         format: 'baucockpit-backup', version: 1, exported: new Date().toISOString(),
-        projects: await Store.all('projects'), catalog: await Store.all('catalog'), settings: await Store.all('settings')
+        projects: await Store.all('projects'), catalog: await Store.all('catalog'), settings: (await Store.all('settings')).filter(s => s.key !== 'dirHandle')
       };
     },
     async importAll(data, { replace = false } = {}) {
@@ -53,7 +53,7 @@
       }
       for (const p of data.projects || []) await Store.put('projects', p);
       for (const c of data.catalog || []) await Store.put('catalog', c);
-      for (const s of data.settings || []) await Store.put('settings', s);
+      for (const s of data.settings || []) if (s.key !== 'dirHandle') await Store.put('settings', s);
     },
     async estimate() {
       if (navigator.storage && navigator.storage.estimate) return navigator.storage.estimate();

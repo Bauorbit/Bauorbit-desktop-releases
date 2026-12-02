@@ -136,8 +136,9 @@
     resetCamera() { this._camSet = false; }
     _sun() {
       // vereinfachte Sonnenstellung (Breite 47.4°)
-      const lat = 47.4 * Math.PI / 180, decl = 23.44 * Math.PI / 180 * Math.sin((2 * Math.PI / 12) * (this.opts.sunMonth - 3.7));
-      const h = (this.opts.sunHour - 12.5) * 15 * Math.PI / 180;
+      const lat = 47.4 * Math.PI / 180, decl = 23.44 * Math.PI / 180 * Math.sin((2 * Math.PI / 12) * (this.opts.sunMonth - 3.2));
+      const mez = this.opts.sunMonth >= 4 && this.opts.sunMonth <= 10 ? 13.4 : 12.4; // Sonnenhöchststand Ostschweiz, Sommer-/Winterzeit
+      const h = (this.opts.sunHour - mez) * 15 * Math.PI / 180;
       const alt = Math.asin(Math.sin(lat) * Math.sin(decl) + Math.cos(lat) * Math.cos(decl) * Math.cos(h));
       const az = Math.atan2(Math.sin(h), Math.cos(h) * Math.sin(lat) - Math.tan(decl) * Math.cos(lat)); // ab Süden
       const d = 150; const x = -Math.sin(az) * Math.cos(alt) * d, z = Math.cos(az) * Math.cos(alt) * d, y = Math.max(2, Math.sin(alt) * d);
@@ -296,7 +297,7 @@
           this.floors.push({ poly: wp, y: y0 + 0.02 - this.H0 });
         }
         // Dach
-        if (!cut && l.roof) { for (const r of l.roofRects || []) this._pitchedRoof(G.rectPoly(r).map(toW), y0 + (l.roof.kn || 1), l.roof, false, this.mats.roof); }
+        if (!cut && l.roof) { for (const r of l.roofRects || []) this._pitchedRoof(G.rectPoly(r).map(toW), y0 + (l.roof.kn ?? 1), l.roof, false, this.mats.roof); }
         else if (!cut) {
           const above = levels.filter(a => Math.abs(a.z - (l.z + H)) < 0.05).flatMap(a => (a.outline || []).map(o => o.map(toW)));
           for (const o of l.outline || []) {

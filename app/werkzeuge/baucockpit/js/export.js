@@ -3,7 +3,7 @@
   const { G, terrainAt, GeoAdmin } = Geo;
   const fN = Engine.fmtN;
 
-  const PLAN_TYPES = { SI: 'Situation', GR: 'Grundriss', SN: 'Schnitt', NW: 'Nachweis', KO: 'Kosten' };
+  const PLAN_TYPES = { SI: 'Situation', GR: 'Grundriss', SN: 'Schnitt', NW: 'Nachweis', KO: 'Kosten', TE: 'Termine' };
   function planNo(project, type, idx) { const p = (project.meta.projNr || '000.00').replace(/-$/, ''); return `${p}-33-${type}${String(idx).padStart(2, '0')}`; }
 
   /* ---------- Hilfen ---------- */
@@ -58,7 +58,7 @@
     const v = project.variants.find(x => x.id === project.activeVariant);
     if (!v) throw new Error('Keine aktive Variante gewählt');
     const m = v.metrics; const parcel = project.parcel.polygon;
-    let idx = { SI: 0, GR: 0, SN: 0, NW: 0, KO: 0 };
+    let idx = { SI: 0, GR: 0, SN: 0, NW: 0, KO: 0, TE: 0 };
     const pages = [];
 
     /* 1 Deckblatt + Planverzeichnis (A4) */
@@ -83,10 +83,10 @@
     doc.addPage('a3', 'landscape'); const PW = 420, PH = 297;
     idx.SI++; const siNo = planNo(project, 'SI', idx.SI); pages.push([siNo, 'Situation 1:500', doc.getNumberOfPages()]);
     const c = G.centroid(parcel); const mm = 2; // 1:500
-    const ox = 150, oy = 140; const S = p => [ox + (p[0] - c[0]) * mm, oy - (p[1] - c[1]) * mm];
+    const ox = 150, oy = 130; const S = p => [ox + (p[0] - c[0]) * mm, oy - (p[1] - c[1]) * mm];
     // Hintergrund: Amtliche Vermessung
-    const wM = 260, hM = 220; const bbox = [c[0] - wM / 2 / mm, c[1] - hM / 2 / mm, c[0] + wM / 2 / mm, c[1] + hM / 2 / mm];
-    const bg = await imageToDataURL(GeoAdmin.wmsUrl('ch.kantone.cadastralwebmap-farbe', bbox, 1300, 1100));
+    const wM = 260, hM = 200; const bbox = [c[0] - wM / 2 / mm, c[1] - hM / 2 / mm, c[0] + wM / 2 / mm, c[1] + hM / 2 / mm];
+    const bg = await imageToDataURL(GeoAdmin.wmsUrl('ch.kantone.cadastralwebmap-farbe', bbox, 1300, 1000));
     if (bg) { doc.addImage(bg, 'PNG', ox - wM / 2, oy - hM / 2, wM, hM, undefined, 'FAST'); doc.setDrawColor(200); doc.rect(ox - wM / 2, oy - hM / 2, wM, hM); }
     // Nachbargebäude, Planungsinhalte
     const inFrame = q => Math.abs(q[0] - (ox)) < wM / 2 && Math.abs(q[1] - oy) < hM / 2;
@@ -109,7 +109,7 @@
     const fp = G.union(v.parts.map(p => p.poly))[0];
     for (const e of m.edges) if (e.p && e.len > 2) dimLine(doc, S(e.q), S(e.p), `${fN(e.d, 2)}`);
     // Niveaupunkt + Koten
-    const cc = S(G.centroid(fp)); doc.setFillColor(255); doc.circle(cc[0], cc[1], 1.5, 'FD'); doc.setFontSize(7);
+    const cc = S(project.rules.system === 'BauG' ? G.centroid(fp) : G.minRect(fp).center); doc.setFillColor(255); doc.circle(cc[0], cc[1], 1.5, 'FD'); doc.setFontSize(7);
     doc.text(`NP ${fN(m.niveau, 2)}`, cc[0] + 2.5, cc[1] - 1); doc.text(`OK EG ±0.00 = ${fN(v.parts[0].base, 2)} m ü.M.`, cc[0] + 2.5, cc[1] + 2.5);
     // Legende & Koordinaten
     let ly = 40; const lx = 300; doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.text('Legende', lx, ly); doc.setFont('helvetica', 'normal'); ly += 6; doc.setFontSize(8);
@@ -162,7 +162,7 @@
         const A1 = T([bb[0], bb[1] - 1.5]), B1 = T([bb[2], bb[1] - 1.5]); dimLine(doc, A1, B1, fN(bb[2] - bb[0], 2));
         const A2 = T([bb[0] - 1.5, bb[1]]), B2 = T([bb[0] - 1.5, bb[3]]); dimLine(doc, A2, B2, fN(bb[3] - bb[1], 2));
         doc.setFontSize(8); doc.text(`OK FB ${l.name} = ${l.z >= 0 ? '+' : ''}${fN(l.z, 2)} = ${fN(project.placement.base + l.z, 2)} m ü.M.`, 25, 250);
-        northArrow(doc, 40, 40, -(project.placement.rot || 0)); scaleBar(doc, 25, 258, s, 5);
+        northArrow(doc, 40, 40, project.placement.rot || 0); scaleBar(doc, 25, 258, s, 5);
         titleBlock(doc, project, settings, { title: `Grundriss ${l.name}`, scale: '1:100', no, pageW: PW, pageH: PH });
       }
     }
@@ -177,18 +177,21 @@
       const terr = []; for (let d = -half; d <= half; d += 0.5) terr.push([X(d), Y(terrainAt(project.terrain, fc[0] + dir[0] * d, fc[1] + dir[1] * d))]);
       doc.setDrawColor(90, 120, 60); doc.setLineWidth(0.5); poly(doc, terr, 'S');
       // Parzellengrenzen auf Schnittlinie
-      for (let i = 0; i < parcel.length; i++) { const a = parcel[i], b = parcel[(i + 1) % parcel.length]; const hit = segLine(a, b, fc, dir); if (hit != null && Math.abs(hit) <= half) { doc.setDrawColor(200, 40, 30); doc.setLineWidth(0.3); doc.setLineDashPattern([2, 1], 0); doc.line(X(hit), Y(zRef) + 15, X(hit), Y(zRef) - project.rules.gh * s - 10); doc.setLineDashPattern([], 0); doc.setFontSize(7); doc.text('Grenze', X(hit) + 1, Y(zRef) + 14); } }
+      for (let i = 0; i < parcel.length; i++) { const a = parcel[i], b = parcel[(i + 1) % parcel.length]; const hit = segLine(a, b, fc, dir); if (hit != null && Math.abs(hit) <= half) { doc.setDrawColor(200, 40, 30); doc.setLineWidth(0.3); doc.setLineDashPattern([2, 1], 0); doc.line(X(hit), Y(zRef) + 15, X(hit), Y(zRef) - (project.rules.gh ?? m.gh) * s - 10); doc.setLineDashPattern([], 0); doc.setFontSize(7); doc.text('Grenze', X(hit) + 1, Y(zRef) + 14); } }
       // Gebäudeteile
       doc.setDrawColor(0); doc.setFillColor(200); doc.setLineWidth(0.4);
       for (const p of v.parts) {
         const ds = []; for (let i = 0; i < p.poly.length; i++) { const hit = segLine(p.poly[i], p.poly[(i + 1) % p.poly.length], fc, dir); if (hit != null) ds.push(hit); }
-        if (ds.length >= 2) { const d0 = Math.min(...ds), d1 = Math.max(...ds); const top = Engine.partEave(p, v, project.rules); const tMin = Math.min(terrainAt(project.terrain, fc[0] + dir[0] * d0, fc[1] + dir[1] * d0), terrainAt(project.terrain, fc[0] + dir[0] * d1, fc[1] + dir[1] * d1)); doc.rect(X(d0), Y(top), (d1 - d0) * s, (top - Math.min(p.base, tMin)) * s, 'FD'); for (let f = 1; f < p.nf; f++) { const yy = Y(p.base + f * v.fh); doc.line(X(d0), yy, X(d1), yy); } }
+        if (ds.length >= 2) { const d0 = Math.min(...ds), d1 = Math.max(...ds); const top = Engine.partEave(p, v, project.rules); const tMin = Math.min(terrainAt(project.terrain, fc[0] + dir[0] * d0, fc[1] + dir[1] * d0), terrainAt(project.terrain, fc[0] + dir[0] * d1, fc[1] + dir[1] * d1)); doc.rect(X(d0), Y(top), (d1 - d0) * s, (top - (v.parts.some(q => q !== p && Math.abs(q.base + q.nf * v.fh - p.base) < 0.1) ? p.base : Math.min(p.base, tMin))) * s, 'FD'); for (let f = 1; f < p.nf; f++) { const yy = Y(p.base + f * v.fh); doc.line(X(d0), yy, X(d1), yy); } }
       }
       // Höhenlimite
-      doc.setDrawColor(40, 100, 150); doc.setLineDashPattern([3, 1.5], 0); doc.line(X(-half), Y(zRef + project.rules.gh), X(half), Y(zRef + project.rules.gh)); doc.setLineDashPattern([], 0);
-      doc.setFontSize(8); doc.setTextColor(40, 100, 150); doc.text(`max. Gesamthöhe ${fN(project.rules.gh, 2)} m ab Niveaupunkt = ${fN(zRef + project.rules.gh, 2)} m ü.M.`, X(-half), Y(zRef + project.rules.gh) - 2); doc.setTextColor(0);
+      const bauG = project.rules.system === 'BauG', ghMax = bauG ? project.rules.firsth : project.rules.gh, ghTxt = bauG ? 'Firsthöhe' : 'Gesamthöhe'; doc.setFontSize(8);
+      if (ghMax != null) {
+        doc.setDrawColor(40, 100, 150); doc.setLineDashPattern([3, 1.5], 0); doc.line(X(-half), Y(zRef + ghMax), X(half), Y(zRef + ghMax)); doc.setLineDashPattern([], 0);
+        doc.setTextColor(40, 100, 150); doc.text(`max. ${ghTxt} ${fN(ghMax, 2)} m ab Niveaupunkt = ${fN(zRef + ghMax, 2)} m ü.M.`, X(-half), Y(zRef + ghMax) - 2); doc.setTextColor(0);
+      }
       doc.text(`Niveaupunkt ${fN(zRef, 2)} m ü.M.`, X(1), Y(zRef) + 5); doc.circle(X(0), Y(zRef), 1, 'S');
-      doc.text(`Gesamthöhe Projekt: ${fN(m.gh, 2)} m  ·  Fassadenhöhe max.: ${fN(m.fh, 2)} m (zul. ${fN(project.rules.fh, 2)} m)`, 25, 250);
+      doc.text(bauG ? `Firsthöhe Projekt: ${fN(m.gh, 2)} m (zul. ${fN(project.rules.firsth, 2)} m)  ·  Gebäudehöhe: ${fN(m.gbh, 2)} m (zul. ${fN(project.rules.gbh, 2)} m)` : `Gesamthöhe Projekt: ${fN(m.gh, 2)} m  ·  Fassadenhöhe max.: ${fN(m.fh, 2)} m (zul. ${fN(project.rules.fh, 2)} m)`, 25, 250);
       scaleBar(doc, 25, 258, s, 10);
     }
     titleBlock(doc, project, settings, { title: 'Geländeschnitt / Höhennachweis', scale: '1:200', no: snNo, pageW: PW, pageH: PH });
@@ -200,7 +203,7 @@
     const row = (cols, bold, xs = [20, 110, 145, 175]) => { doc.setFont('helvetica', bold ? 'bold' : 'normal'); cols.forEach((t, i) => doc.text(String(t), xs[i], yy, i ? { align: 'right' } : undefined)); yy += 6; };
     const xsR = [20, 135, 165, 190];
     doc.setFontSize(10); row(['Ziffer / Mass', 'Projekt', 'zulässig', 'Status'], true, xsR); doc.setLineWidth(0.2); doc.line(20, yy - 4, 190, yy - 4);
-    for (const ch of v.checks) row([ch.label, Engine.fmtVal(ch.ist, ch.fmt), ch.soll == null ? '–' : Engine.fmtVal(ch.soll, ch.fmt), ch.status === 'ok' ? 'erfüllt' : ch.status === 'fail' ? 'NICHT erfüllt' : 'prüfen'], false, xsR);
+    for (const ch of v.checks) row([ch.label, Engine.fmtVal(ch.ist, ch.fmt), ch.soll == null ? '–' : Engine.fmtVal(ch.soll, ch.fmt), ch.status === 'ok' ? 'erfüllt' : ch.status === 'fail' ? 'NICHT erfüllt' : ch.status === 'info' ? '–' : 'prüfen'], false, xsR);
     yy += 6; doc.setFontSize(10); row(['Flächen SIA 416', 'm² / m³', '', ''], true, xsR); doc.line(20, yy - 4, 190, yy - 4);
     row(['Grundstücksfläche GSF', fN(m.parcelArea, 1), '', ''], false, xsR);
     row(['Gebäudegrundfläche GGF (überbaut)', fN(m.footprintArea, 1), '', ''], false, xsR);
@@ -210,7 +213,7 @@
       for (const a of Plan.areas(project)) row([`  ${a.level.name}: GF ${fN(a.gf, 1)} · NGF ${fN(a.ngf, 1)}`, `HNF ${fN(a.hnf, 1)}`, `NNF ${fN(a.nnf, 1)}`, `VF ${fN(a.vf, 1)}`], false, xsR);
     } else row(['Nettogeschossfläche NGF (Schätzung 82 % GF)', fN(m.ngfEst, 1), '', ''], false, xsR);
     row(['Gebäudevolumen GV', fN(m.gv, 0), '', ''], false, xsR);
-    row(['Baumasse über massg. Terrain', fN(m.vAbove, 0), '', ''], false, xsR);
+    row(['Baumasse über Niveaupunkt (Art. 87 PBG)', fN(m.vAbove, 0), '', ''], false, xsR);
     if (hasPlan) {
       yy += 6; row(['Raumliste', 'Fläche', 'Nutzung', 'Geschoss'], true, xsR); doc.line(20, yy - 4, 190, yy - 4);
       for (const a of Plan.areas(project)) for (const r of a.rooms) { if (yy > 275) { doc.addPage('a4', 'portrait'); yy = 20; } row([r.name, fN(r.area, 1), r.use, a.level.name], false, xsR); }
@@ -231,8 +234,19 @@
       krow(['', 'Kennwerte', '', `CHF ${fN(costs.perM3, 0)}/m³ GV · CHF ${fN(costs.perM2, 0)}/m² GF`]);
       if ((project.selections || []).length) {
         yy += 6; doc.setFont('helvetica', 'bold'); doc.text('Material- und Produktentscheide', 20, yy); yy += 6; doc.setFont('helvetica', 'normal');
-        for (const s of project.selections) { const it = settings._catalogMap[s.catalogId]; if (!it) continue; if (yy > 275) { doc.addPage('a4', 'portrait'); yy = 20; } doc.text(`${it.category}: ${it.name}${it.maker ? ' (' + it.maker + ')' : ''}`, 20, yy); doc.text(`${s.qty || 1} ${it.unit || 'Stk'} · ${s.status || 'offen'}`, 150, yy); doc.text(fN((s.qty || 1) * (it.price || 0), 0), 190, yy, { align: 'right' }); yy += 5; }
+        for (const s of project.selections) { const it = settings._catalogMap[s.catalogId]; if (!it || s.status === 'verworfen') continue; if (yy > 275) { doc.addPage('a4', 'portrait'); yy = 20; } doc.text(`${it.category}: ${it.name}${it.maker ? ' (' + it.maker + ')' : ''}`, 20, yy); doc.text(`${s.qty || 0} ${it.unit || 'Stk'} · ${s.status || 'offen'}`, 150, yy); doc.text(fN((s.qty || 0) * (it.price || 0), 0), 190, yy, { align: 'right' }); yy += 5; }
       }
+    }
+
+    /* 7 Grobtermine */
+    if (project.schedule && project.schedule.start) {
+      const sc = Engine.schedule(project), d = x => x.toLocaleDateString('de-CH', { month: '2-digit', year: 'numeric' });
+      doc.addPage('a4', 'portrait'); idx.TE++; const teNo = planNo(project, 'TE', idx.TE); pages.push([teNo, 'Grobtermine', doc.getNumberOfPages()]);
+      yy = 20; doc.setFont('helvetica', 'bold'); doc.setFontSize(15); doc.text('Grobtermine', 20, yy); yy += 6;
+      doc.setFont('helvetica', 'normal'); doc.setFontSize(8); doc.setTextColor(110); doc.text(`${teNo}  ·  Richtdauern, Phasen nacheinander, ohne Einsprachen`, 20, yy); doc.setTextColor(0); yy += 10; doc.setFontSize(9);
+      const x0 = 105, w = 85; let acc = 0; doc.setFont('helvetica', 'bold'); doc.text('SIA', 20, yy); doc.text('Phase', 30, yy); doc.text('von – bis', 78, yy); doc.line(20, yy + 2, 190, yy + 2); yy += 8; doc.setFont('helvetica', 'normal');
+      for (const r of sc.rows) { doc.setFontSize(9); doc.text(r.no, 20, yy); doc.text(r.name, 30, yy); doc.setFontSize(7.5); doc.text(`${d(r.von)} – ${d(r.bis)}`, 78, yy); doc.setFillColor(70); if (r.months) doc.rect(x0 + acc / sc.total * w, yy - 3, r.months / sc.total * w, 4, 'F'); acc += r.months; yy += 8; }
+      doc.setFontSize(9); doc.setFont('helvetica', 'bold'); doc.text(`Gesamtdauer ${fN(sc.total, 1)} Monate`, 20, yy + 2);
     }
 
     /* Planverzeichnis nachtragen */
