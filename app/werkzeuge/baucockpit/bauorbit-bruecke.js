@@ -19,12 +19,20 @@
       if (c) kosten = {
         total: Math.round(c.total), von: Math.round(c.range[0]), bis: Math.round(c.range[1]),
         chfM3: zahl(c.rate, 0), land: Math.round(c.land || 0),
+        nutzung: (p.typology && p.typology.use) || 'efh', standard: c.params.standard, reservePct: Number(c.params.reservePct) || 0,
+        umgebungsflaeche: zahl(c.umgFl, 0), preisstand: Engine.BPI_LAST,
         zeilen: c.lines.map(l => ({ bkp: l.bkp, text: l.text, chf: l.chf }))
       };
     } catch (e) { console.warn('Baucockpit: Kostenschätzung nicht verfügbar', e); }
     // Grobtermine aus Schritt 7 (nur mit gesetztem Projektstart)
-    let termine = [];
-    try { if (p.schedule && p.schedule.start) termine = Engine.schedule(p).rows.map(r => ({ datum: r.bis.toLocaleDateString('de-CH'), text: `Ende Phase ${r.no} ${r.name}` })); } catch (e) { console.warn('Baucockpit: Termine nicht verfügbar', e); }
+    let termine = [], phasen = [];
+    try {
+      if (p.schedule && p.schedule.start) {
+        const rows = Engine.schedule(p).rows, iso = d => d.toISOString().slice(0, 10); // Datum liegt auf 12 Uhr, darum ohne Tagesversatz
+        termine = rows.map(r => ({ datum: r.bis.toLocaleDateString('de-CH'), text: `Ende Phase ${r.no} ${r.name}` }));
+        phasen = rows.filter(r => r.months > 0).map(r => ({ nr: r.no, name: r.name, von: iso(r.von), bis: iso(r.bis) }));
+      }
+    } catch (e) { console.warn('Baucockpit: Termine nicht verfügbar', e); }
     return {
       quelle: 'baucockpit', version: 1, exportiert: new Date().toISOString(),
       name: p.name || '', nummer: meta.projNr || '', bauherr: meta.client || '', adresse: meta.address || '', notizen: meta.notes || '',
@@ -36,7 +44,8 @@
         az: zahl(m.az, 2), uez: zahl(m.uez, 3), gesamthoehe: zahl(m.gh, 2)
       } : null,
       kosten,
-      termine
+      termine,
+      phasen
     };
   }
 
@@ -56,7 +65,7 @@
     const b = document.createElement('button');
     b.type = 'button'; b.className = 'btn sm primary'; b.id = 'bv-export';
     b.textContent = 'Als neues Bauorbit-Projekt anlegen';
-    b.title = 'Übernimmt Adresse, Parzelle, Bauherr, Kennwerte und Kostenschätzung in ein neues Bauorbit-Projekt';
+    b.title = 'Übernimmt Adresse, Parzelle, Bauherr, Kennwerte, Kostenschätzung und Grobtermine in ein neues Bauorbit-Projekt';
     b.onclick = senden;
     ziel.appendChild(b);
   });

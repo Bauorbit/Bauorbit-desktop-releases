@@ -636,7 +636,7 @@
     add('583', 'Reserve / Unvorhergesehenes', `${cp.reservePct}%`, sub2 * cp.reservePct / 100);
     const total = lines.reduce((s, l) => s + l.chf, 0);
     const land = cp.landPrice ? cp.landPrice * m.parcelArea : 0;
-    return { lines, total, rate, land, range: [total * 0.75, total * 1.25], perM2: total / m.gf, perM3: total / m.gv, params: cp };
+    return { lines, total, rate, land, umgFl, range: [total * 0.75, total * 1.25], perM2: total / m.gf, perM3: total / m.gv, params: cp };
   }
 
   /* ---------- Grobtermine nach SIA-Phasen ---------- */
