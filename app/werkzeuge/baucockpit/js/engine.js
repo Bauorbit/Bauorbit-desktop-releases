@@ -544,7 +544,47 @@
     hoch: { name: 'Hochwertig', chfm3: 1350 }
   };
   /** Faktor auf den EFH-Kennwert (Annahme, über eigenen Kennwert CHF/m³ übersteuerbar) */
-  const COST_USE = { efh: 1, mfh: 0.88, gewerbe: 0.5 };
+  const COST_USE = { efh: 1, mfh: 0.88, gewerbe: 0.8 }; // Gewerbe = beheizt; Verhältnisse wie in den Bauorbit-Kennwerten
+
+  /* ---------- Kennwerte mit eigenen Abrechnungen eichen ----------
+     Index: BFS-Baupreisindex Hochbau Ostschweiz (Okt 2020 = 100), gleiche Reihe wie in der Bauorbit-Kostenplanung.
+     Oktoberwerte 2021–2023 interpoliert. Spätere Stände: «Index heute» bzw. eigener Index je Objekt. */
+  const BPI = { 'Okt 2020': 100, 'Apr 2021': 101.46, 'Okt 2021': 105.28, 'Apr 2022': 109.25, 'Okt 2022': 111.40, 'Apr 2023': 113.59, 'Okt 2023': 114.67, 'Apr 2024': 115.76, 'Okt 2024': 115.64, 'Apr 2025': 116.8, 'Okt 2025': 116.57, 'Apr 2026': 116.8 };
+  const BPI_LAST = 'Apr 2026', UG_RATE = 650, STEILDACH = 1.06;
+  let CAL = {};
+  /** Ein Referenzobjekt auf heutige Preise und den Rechenweg des Baucockpits umrechnen */
+  function refEval(o, idxNow) {
+    const n = x => Number(x) || 0, idx = n(o.idx) || BPI[o.period], now = n(idxNow) || BPI[BPI_LAST];
+    if (!(n(o.gv) > 0) || !(n(o.bkp2) > 0)) return { err: 'GV und BKP 2 nötig' };
+    if (n(o.ugGv) < 0 || n(o.ugGv) >= n(o.gv)) return { err: 'UG-Anteil muss kleiner als GV sein' };
+    if (!idx) return { err: 'Preisstand fehlt' };
+    const jahr = Number((String(o.period || '').match(/\d{4}/) || [])[0]) || 2024;
+    const f = now / idx * (o.exkl ? (jahr < 2024 ? 1.077 : 1.081) : 1);
+    // gleicher Weg rückwärts: BKP 2 = (GV über UG × Kennwert + UG × UG-Kennwert) × ggf. Zuschlag Steildach
+    const rate = (n(o.bkp2) * f / (o.steil ? STEILDACH : 1) - n(o.ugGv) * UG_RATE) / (n(o.gv) - n(o.ugGv));
+    const soll = (COST_STANDARDS[o.standard] || COST_STANDARDS.mittel).chfm3 * (COST_USE[o.use] || 1);
+    if (!(rate > 0)) return { err: 'Kennwert nicht plausibel (UG-Anteil oder BKP 2 prüfen)' };
+    return { f, rate, soll, faktor: rate / soll,
+      bkp1: o.bkp1 != null && o.bkp1 !== '' ? n(o.bkp1) / n(o.bkp2) * 100 : null,
+      umg: n(o.bkp4) > 0 && n(o.umgFl) > 0 ? n(o.bkp4) * f / n(o.umgFl) : null,
+      bkp5: n(o.bkp5) > 0 ? n(o.bkp5) / (n(o.bkp1) + n(o.bkp2) + n(o.bkp4)) * 100 : null };
+  }
+  /** Mittelwerte je Nutzung; gilt erst ab cfg.min Objekten */
+  function calibrate(refs, cfg = {}) {
+    const min = Math.max(1, Number(cfg.min) || 3), out = {}; const avg = a => a.length ? a.reduce((x, y) => x + y, 0) / a.length : null;
+    for (const use of Object.keys(COST_USE)) {
+      const ev = (refs || []).filter(o => o.use === use && !o.aus).map(o => ({ o, e: refEval(o, cfg.idxNow) })).filter(x => !x.e.err);
+      if (!ev.length) continue; const fs = ev.map(x => x.e.faktor), pick = k => ev.map(x => x.e[k]).filter(v => v != null);
+      out[use] = { n: ev.length, aktiv: ev.length >= min, faktor: avg(fs), min: Math.min(...fs), max: Math.max(...fs), bkp1: avg(pick('bkp1')), umg: avg(pick('umg')), bkp5: avg(pick('bkp5')) };
+    }
+    return out;
+  }
+  function setCalibration(refs, cfg) { CAL = calibrate(refs, cfg); return CAL; }
+  /** Kennwert CHF/m³ für Standard und Nutzung, geeicht sofern genug eigene Objekte vorliegen */
+  function costRate(standard, use = 'efh') {
+    const c = CAL[use], k = (COST_STANDARDS[standard] || COST_STANDARDS.mittel).chfm3 * (COST_USE[use] || 1) * (c && c.aktiv ? c.faktor : 1);
+    return Math.round(k / 10) * 10;
+  }
   /** Im m³-Kennwert bereits enthaltenes Budget je Kategorie (Standard «mittel»); Wahl aus Katalog = Differenz dazu */
   const BUDGET = { Fassade: 190, Fenster: 1000, 'Küche': 30000, Bad: 14000, Boden: 130 }, BUDGET_F = { einfach: 0.8, mittel: 1, gehoben: 1.25, hoch: 1.6 };
   function selectionBudget(s, it, standard) {
@@ -557,7 +597,7 @@
     return 0; // Zusatz (PV, Lüftung, Carport, Aufpreis Dach)
   }
   function defaultCostParams() {
-    return { standard: 'mittel', chfm3: null, ugChfm3: 650, umgebungChfm2: 140, bkp1pct: 2.0, hangZuschlagPct: 4.0, bkp5pct: 4.5, reservePct: 8, garage: 0, garageChf: 45000, landPrice: 0, mwstIncl: true };
+    return { standard: 'mittel', chfm3: null, ugChfm3: UG_RATE, umgebungChfm2: 140, bkp1pct: 2.0, hangZuschlagPct: 4.0, bkp5pct: 4.5, reservePct: 8, garage: 0, garageChf: 45000, landPrice: 0, mwstIncl: true };
   }
   function estimateCosts(project, catalogMap, variantId) {
     const v = project.variants.find(x => x.id === (variantId || project.activeVariant));
@@ -565,7 +605,8 @@
     const m = v && v.metrics;
     if (!m) return null;
     const use = (project.typology && project.typology.use) || 'efh';
-    const rate = cp.chfm3 || Math.round(COST_STANDARDS[cp.standard].chfm3 * (COST_USE[use] || 1) / 10) * 10;
+    const cal = CAL[use] && CAL[use].aktiv ? CAL[use] : null;
+    const rate = cp.chfm3 || costRate(cp.standard, use);
     const fpA = m.footprintArea;
     const gvOver = m.gv - (v.ug ? fpA * UG_H : 0);
     const lines = [];
@@ -573,11 +614,11 @@
     const b2 = gvOver * rate + (v.ug ? fpA * UG_H * cp.ugChfm3 : 0);
     const b1 = b2 * (cp.bkp1pct + (m.slope > 10 ? cp.hangZuschlagPct : 0)) / 100;
     add('1', 'Vorbereitungsarbeiten', `${cp.bkp1pct}%${m.slope > 10 ? ' + Hangzuschlag ' + cp.hangZuschlagPct + '%' : ''} von BKP 2`, b1);
-    add('2', 'Gebäude', `GV ${fmtN(gvOver, 0)} m³ × CHF ${rate}/m³${v.ug ? ` + UG ${fmtN(fpA * UG_H, 0)} m³ × CHF ${cp.ugChfm3}` : ''}`, b2, 'inkl. Honorare BKP 29' + (!cp.chfm3 && use !== 'efh' ? ` · Faktor ${COST_USE[use]} für ${use === 'mfh' ? 'MFH' : 'Gewerbe'}` : ''));
+    add('2', 'Gebäude', `GV ${fmtN(gvOver, 0)} m³ × CHF ${rate}/m³${v.ug ? ` + UG ${fmtN(fpA * UG_H, 0)} m³ × CHF ${cp.ugChfm3}` : ''}`, b2, 'inkl. Honorare BKP 29' + (cp.chfm3 ? ' · eigener Kennwert' : cal ? ` · geeicht mit ${cal.n} eigenen Objekten` : ' · Richtwert, nicht geeicht') + (!cp.chfm3 && !cal && use !== 'efh' ? ` · Faktor ${COST_USE[use]} für ${use === 'mfh' ? 'MFH' : 'Gewerbe'}` : ''));
     if (cp.garage) add('2', 'Garage / Carport (manuell)', `${cp.garage} Stk × CHF ${fmtN(cp.garageChf, 0)}`, cp.garage * cp.garageChf);
     const EXP = { pp2: ['4', 'Aussenparkplätze 2 PP inkl. Belag', 9000], carport: ['2', 'Carport 2 PP', 28000], garage_ext: ['2', 'Garage separat 2 PP', 58000] };
     for (const e of (project.site && project.site.extras) || []) if (EXP[e.type]) add(EXP[e.type][0], EXP[e.type][1], 'Pauschale Richtwert', EXP[e.type][2]);
-    if (v.parts.some(p => p.roof)) add('2', 'Mehrkosten Steildach', '≈ 6 % BKP 2', b2 * 0.06);
+    if (v.parts.some(p => p.roof)) add('2', 'Mehrkosten Steildach', '≈ 6 % BKP 2', b2 * (STEILDACH - 1));
     const exFl = ((project.site && project.site.extras) || []).filter(e => EXP[e.type]).reduce((s, e) => s + G.absArea(e.poly), 0);
     const umgFl = Math.max(0, m.parcelArea - fpA - exFl);
     add('4', 'Umgebung', `${fmtN(umgFl, 0)} m² × CHF ${cp.umgebungChfm2}/m²`, umgFl * cp.umgebungChfm2);
@@ -626,5 +667,5 @@
     return String(v);
   }
 
-  window.Engine = { muniRules, gaK, gaG, selectionBudget, schedule, ZONES_BAUG, MUNI, rulesFromPlanning, frontVec, frontEdge, forbidden, buildableArea, placeHeights, ROOFS, UG_H, PARKING, roofRise, partTop, partEave, applyTypology, accessEdge, computeExtras, ZONES_SG, defaultRules, guessZone, TYPES, generateVariants, evaluate, transformVariant, COST_STANDARDS, defaultCostParams, estimateCosts, fmtN, fmtCHF, fmtVal };
+  window.Engine = { BPI, BPI_LAST, refEval, calibrate, setCalibration, costRate, get calibration() { return CAL; }, muniRules, gaK, gaG, selectionBudget, schedule, ZONES_BAUG, MUNI, rulesFromPlanning, frontVec, frontEdge, forbidden, buildableArea, placeHeights, ROOFS, UG_H, PARKING, roofRise, partTop, partEave, applyTypology, accessEdge, computeExtras, ZONES_SG, defaultRules, guessZone, TYPES, generateVariants, evaluate, transformVariant, COST_STANDARDS, defaultCostParams, estimateCosts, fmtN, fmtCHF, fmtVal };
 })();

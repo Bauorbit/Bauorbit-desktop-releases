@@ -34,6 +34,7 @@
 
     async init() {
       this.settings = Object.assign({ office: '', officeAddr: '', author: '', projNrPrefix: '' }, await Store.getSetting('office', {}));
+      this.refs = await Store.getSetting('refs', []); this.refCfg = Object.assign({ min: 3, idxNow: null }, await Store.getSetting('refCfg', {})); Engine.setCalibration(this.refs, this.refCfg);
       this.catalog = await Store.all('catalog');
       if (!this.catalog.length) { for (const c of Catalog.SEED) await Store.put('catalog', c); this.catalog = await Store.all('catalog'); }
       this.projects = (await Store.all('projects')).sort((a, b) => b.updated.localeCompare(a.updated));
@@ -107,16 +108,17 @@
         ${STEPS.map(s => `<button data-go="${s.key}" class="${this.step === s.key ? 'on' : ''} ${done[s.key] ? 'done' : ''}" ${p ? '' : 'disabled'}><span class="num">${done[s.key] ? '✓' : s.n}</span>${s.name}</button>`).join('')}
         <div class="grp">Verwaltung</div>
         <button data-go="catalog" class="${this.step === 'catalog' ? 'on' : ''}"><span class="num">◫</span>Katalog verwalten</button>
+        <button data-go="refs" class="${this.step === 'refs' ? 'on' : ''}"><span class="num">≈</span>Kennwerte eichen</button>
         <button data-go="settings" class="${this.step === 'settings' ? 'on' : ''}"><span class="num">⚙</span>Einstellungen & Daten</button>
         <div class="foot">Daten bleiben lokal auf diesem Gerät (Browser-Speicher${this.dirHandle ? ' + Projektordner' : ''}).<br>Geodaten: geo.admin.ch</div>`;
       $$('#nav [data-go]').forEach(b => b.onclick = () => this.go(b.dataset.go));
     },
     go(step) {
-      if (step !== 'projects' && step !== 'settings' && step !== 'catalog' && !this.project) step = 'projects';
+      if (step !== 'projects' && step !== 'settings' && step !== 'catalog' && step !== 'refs' && !this.project) step = 'projects';
       if (this.v3 && this.v3.walkMode) this.v3.setWalk(false);
       this.step = step; Store.setSetting('lastStep', step); this.renderNav();
       const main = $('#main'); main.innerHTML = ''; main.scrollTop = 0;
-      const fn = { projects: this.pProjects, parcel: this.pParcel, rules: this.pRules, variants: this.pVariants, plan: this.pPlan, v3d: this.p3D, media: this.pMedia, costs: this.pCosts, settings: this.pSettings, catalog: this.pCatalog }[step];
+      const fn = { projects: this.pProjects, parcel: this.pParcel, rules: this.pRules, variants: this.pVariants, plan: this.pPlan, v3d: this.p3D, media: this.pMedia, costs: this.pCosts, settings: this.pSettings, catalog: this.pCatalog, refs: this.pRefs }[step] || this.pProjects;
       fn.call(this, main);
     },
     toast(msg, ms = 2600) { const t = $('#toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(this._tt); this._tt = setTimeout(() => t.classList.remove('show'), ms); },
@@ -892,7 +894,7 @@
       main.innerHTML = `<div class="page"><h1>7 · Kosten & Baueingabe</h1><p class="lead">Grobkostenschätzung nach BKP auf Basis des Gebäudevolumens (SIA 416) und der Produktentscheide. Das Baueingabe-Paket wird aus demselben Modell abgeleitet: Situation, Grundrisse, Geländeschnitt, Flächen- und Ziffernnachweis.</p>
         <div class="grid g-side">
           <div class="card stack"><h3>Parameter</h3>
-            <label class="f"><span>Ausbaustandard</span><select data-k="costs.standard">${Object.entries(Engine.COST_STANDARDS).map(([k, s]) => `<option value="${k}">${s.name} – CHF ${s.chfm3}/m³</option>`).join('')}</select></label>
+            <label class="f"><span>Ausbaustandard</span><select data-k="costs.standard">${Object.entries(Engine.COST_STANDARDS).map(([k, s]) => `<option value="${k}">${s.name} – CHF ${Engine.costRate(k, (p.typology && p.typology.use) || 'efh')}/m³</option>`).join('')}</select></label>
             <div class="fields">
               <label class="f"><span>Kennwert CHF/m³ (überschreibt)</span><input type="number" data-k="costs.chfm3" placeholder="Standard"></label>
               <label class="f"><span>UG CHF/m³</span><input type="number" data-k="costs.ugChfm3"></label>
@@ -904,7 +906,7 @@
               <label class="f"><span>Reserve %</span><input type="number" step="1" data-k="costs.reservePct"></label>
               <label class="f"><span>Landpreis CHF/m²</span><input type="number" data-k="costs.landPrice"></label>
             </div>
-            <p class="small muted">Kennwerte sind Richtwerte (Ostschweiz, inkl. MWST, inkl. Honorare). Mit eigenen Abrechnungswerten überschreiben.</p></div>
+            <div id="calNote"></div></div>
           <div class="card"><h3>Kosteneinschätzung – ${esc(v.name)}</h3><div id="ctab"></div></div>
         </div>
         <div class="grid g2" style="margin-top:16px">
@@ -916,7 +918,7 @@
             <button class="btn" id="zip">Übergabe-Paket an Planer (ZIP)</button>
             <p class="small muted">Plannummern nach Schema <span class="mono">${esc(Exporter.planNo(p, 'GR', 1))}</span> (Projekt-Nr. – SIA-Teilphase 33 – Plantyp + Nr.). Das ZIP enthält PDF, DXF, 3D-Modell (DAE/GLB), Bilder, Raumprogramm und Entscheidliste.</p></div>
         </div></div>`;
-      const upd = () => this.renderCostTable(); this.bind(main, upd); upd(); this.renderChecklist(); this.renderSchedule();
+      const upd = () => this.renderCostTable(); this.bind(main, upd); upd(); this.renderChecklist(); this.renderSchedule(); this.renderCalNote();
       $('#pdf').onclick = () => this.withBusy($('#pdf'), async () => { const d = await this.makePdf(); d.save(`${Exporter.safeName(p.name)}_Baueingabe.pdf`); });
       $('#dxf').onclick = () => Exporter.download(new Blob([Exporter.buildDxf(p)], { type: 'application/dxf' }), `${Exporter.safeName(p.name)}_LV95.dxf`);
       $('#json').onclick = () => Exporter.download(new Blob([JSON.stringify(p, null, 1)], { type: 'application/json' }), `${Exporter.safeName(p.name)}.baucockpit.json`);
@@ -931,6 +933,80 @@
         <div class="kpis" style="margin-top:12px"><div class="kpi"><b>${fN(c.range[0] / 1e6, 2)}–${fN(c.range[1] / 1e6, 2)} Mio.</b><span>Bandbreite ±25 %</span></div>
         <div class="kpi"><b>${fN(c.perM3, 0)}</b><span>CHF/m³ GV (total)</span></div><div class="kpi"><b>${fN(c.perM2, 0)}</b><span>CHF/m² GF</span></div>
         ${c.land ? `<div class="kpi"><b>${Engine.fmtCHF(c.land + c.total)}</b><span>inkl. Land</span></div>` : ''}</div>`;
+    },
+    renderCalNote() {
+      const p = this.project, use = (p.typology && p.typology.use) || 'efh', c = Engine.calibration[use], el = $('#calNote'); if (!el) return;
+      const r1 = x => Math.round(x * 10) / 10, werte = c && c.aktiv ? [c.bkp1 != null && ['bkp1pct', 'BKP 1', r1(c.bkp1), '%'], c.umg != null && ['umgebungChfm2', 'Umgebung', Math.round(c.umg), 'CHF/m²'], c.bkp5 != null && ['bkp5pct', 'BKP 5', r1(c.bkp5), '%']].filter(Boolean) : [];
+      el.innerHTML = `<p class="small muted">${c && c.aktiv ? `Kennwert CHF/m³ geeicht mit ${c.n} eigenen Objekten (Faktor ${fN(c.faktor, 2)}).` : `Kennwerte sind Richtwerte (Ostschweiz, inkl. MWST, inkl. Honorare)${c ? `; erst ${c.n} von ${this.refCfg.min} nötigen eigenen Objekten erfasst` : ''}.`}</p>
+        <div class="row"><button class="btn sm" id="calGo">Kennwerte eichen</button>${werte.length ? `<button class="btn sm" id="calSet" title="${werte.map(w => `${w[1]} ${w[2]} ${w[3]}`).join(' · ')}">Eigene Werte für ${werte.map(w => w[1]).join(', ')} übernehmen</button>` : ''}</div>`;
+      $('#calGo').onclick = () => this.go('refs');
+      if ($('#calSet')) $('#calSet').onclick = () => { werte.forEach(w => p.costs[w[0]] = w[2]); this.markDirty(); this.go('costs'); this.toast('Übernommen: ' + werte.map(w => `${w[1]} ${w[2]} ${w[3]}`).join(' · '), 4000); };
+    },
+    /* =============== Kennwerte eichen =============== */
+    async saveRefs() { await Store.setSetting('refs', this.refs); await Store.setSetting('refCfg', this.refCfg); Engine.setCalibration(this.refs, this.refCfg); },
+    USES: { efh: 'EFH', mfh: 'MFH', gewerbe: 'Gewerbe' },
+    pRefs(main) {
+      const cal = Engine.calibration, num = x => x == null || x === '' ? '–' : fN(x, 0);
+      main.innerHTML = `<div class="page"><div class="row between"><div><h1>Kennwerte eichen</h1><p class="lead">Eigene abgerechnete Objekte erfassen. Das Baucockpit rechnet sie auf heutige Preise um und passt den Kennwert CHF/m³ an. Gilt für alle Projekte auf diesem Gerät.</p></div>
+        <div class="row"><button class="btn" id="rimp">CSV importieren…</button><button class="btn" id="rexp">CSV ${this.refs.length ? 'exportieren' : 'Vorlage'}</button><button class="btn primary" id="radd">+ Objekt</button></div></div>
+        <div class="grid g-side"><div class="card stack"><h3>Einstellungen</h3>
+          <label class="f"><span>Eichung gilt ab … Objekten je Nutzung</span><input type="number" min="1" id="rmin" value="${this.refCfg.min}"></label>
+          <label class="f"><span>Baupreisindex heute (Okt 2020 = 100)</span><input type="number" step="0.1" id="ridx" value="${this.refCfg.idxNow ?? ''}" placeholder="${Engine.BPI[Engine.BPI_LAST]} (${Engine.BPI_LAST})"></label>
+          <p class="small muted">Index: BFS Hochbau Ostschweiz, Stand ${Engine.BPI_LAST}. Neue Werte erscheinen im April und Oktober – hier eintragen.</p></div>
+        <div class="card" style="overflow-x:auto"><h3>Ergebnis</h3>${Object.keys(cal).length ? `<table class="t"><tr><th>Nutzung</th><th class="r">Objekte</th><th class="r">Faktor zum Richtwert</th><th class="r">Spanne</th><th class="r">Mittel neu</th><th class="r">BKP 1</th><th class="r">Umgebung</th><th class="r">BKP 5</th><th></th></tr>
+          ${Object.entries(cal).map(([u, c]) => `<tr><td>${this.USES[u]}</td><td class="r">${c.n}</td><td class="r">${fN(c.faktor, 2)}</td><td class="r">${fN(c.min, 2)}–${fN(c.max, 2)}</td><td class="r">${c.aktiv ? `CHF ${Engine.costRate('mittel', u)}/m³` : '–'}</td><td class="r">${c.bkp1 == null ? '–' : fN(c.bkp1, 1) + ' %'}</td><td class="r">${c.umg == null ? '–' : fN(c.umg, 0) + '/m²'}</td><td class="r">${c.bkp5 == null ? '–' : fN(c.bkp5, 1) + ' %'}</td><td><span class="chip ${c.aktiv ? 'ok' : 'warn'}">${c.aktiv ? 'aktiv' : `noch ${Math.max(1, this.refCfg.min) - c.n}`}</span></td></tr>`).join('')}</table>` : '<div class="empty small">Noch keine Objekte. Es gelten die Richtwerte.</div>'}</div></div>
+        ${this.refs.length ? `<div class="card" style="margin-top:16px;overflow-x:auto"><h3>Objekte</h3><table class="t"><tr><th>zählt</th><th>Objekt</th><th>Nutzung</th><th>Standard</th><th>Preisstand</th><th class="r">GV m³</th><th class="r">BKP 2 CHF</th><th class="r">heute CHF/m³</th><th class="r">Faktor</th><th></th></tr>
+          ${this.refs.map(o => { const e = Engine.refEval(o, this.refCfg.idxNow), c = cal[o.use], weit = !e.err && !o.aus && c && c.n > 2 && Math.abs(e.faktor / c.faktor - 1) > 0.25; return `<tr><td><input type="checkbox" data-on="${esc(o.id)}" ${o.aus ? '' : 'checked'}></td><td><b>${esc(o.name)}</b></td><td>${esc(this.USES[o.use] || o.use)}</td><td>${esc((Engine.COST_STANDARDS[o.standard] || {}).name || '')}</td><td>${esc(o.period || '')}${o.idx ? ` (Index ${fN(o.idx, 1)})` : ''}</td><td class="r">${num(o.gv)}</td><td class="r">${num(o.bkp2)}</td><td class="r">${e.err ? '–' : fN(e.rate, 0)}</td><td class="r">${e.err ? `<span class="chip fail">${esc(e.err)}</span>` : fN(e.faktor, 2)}${weit ? ' <span class="chip warn" title="Weicht über 25 % vom Mittel ab">Ausreisser?</span>' : ''}</td><td class="r"><button class="btn sm ghost" data-re="${esc(o.id)}">Bearbeiten</button><button class="btn sm ghost" data-rd="${esc(o.id)}">✕</button></td></tr>`; }).join('')}</table></div>` : ''}
+        <p class="small muted" style="margin-top:12px">Rechenweg: BKP 2 × Index heute ÷ Index damals, bei «exkl.» plus MWST, bei Steildach ÷ 1.06, minus UG-Volumen × CHF 650, geteilt durch GV ohne UG. Verglichen mit dem Richtwert gleicher Nutzung und gleichen Standards. Der Mittelwert der Faktoren eicht alle Standards dieser Nutzung.</p></div>`;
+      const neu = async () => { await this.saveRefs(); this.go('refs'); };
+      $('#radd').onclick = () => this.editRef();
+      $('#rmin').onchange = e => { this.refCfg.min = Math.max(1, Math.round(Number(e.target.value)) || 3); neu(); };
+      $('#ridx').onchange = e => { this.refCfg.idxNow = Number(e.target.value) > 0 ? Number(e.target.value) : null; neu(); };
+      $$('[data-on]').forEach(b => b.onchange = () => { this.refs.find(o => o.id === b.dataset.on).aus = !b.checked; neu(); });
+      $$('[data-re]').forEach(b => b.onclick = () => this.editRef(this.refs.find(o => o.id === b.dataset.re)));
+      $$('[data-rd]').forEach(b => b.onclick = async () => { const o = this.refs.find(x => x.id === b.dataset.rd); const r = await this.dialog('Objekt löschen?', `<p>${esc(o.name)}</p>`, [{ label: 'Abbrechen' }, { label: 'Löschen', primary: true }]); if (r.i !== 1) return; this.refs = this.refs.filter(x => x !== o); neu(); });
+      const COLS = [['Objekt', 'name'], ['Nutzung', 'use'], ['Standard', 'standard'], ['Preisstand', 'period'], ['Index', 'idx'], ['GV m3', 'gv'], ['davon UG m3', 'ugGv'], ['BKP 2', 'bkp2'], ['BKP 1', 'bkp1'], ['BKP 4', 'bkp4'], ['Umgebung m2', 'umgFl'], ['BKP 5 ohne Reserve', 'bkp5'], ['exkl. MWST', 'exkl'], ['Steildach', 'steil']];
+      $('#rexp').onclick = () => { const q = x => `"${String(x ?? '').replace(/"/g, '""')}"`; const rows = [COLS.map(c => c[0]), ...(this.refs.length ? this.refs : [{ use: 'efh', standard: 'mittel', period: 'Apr 2024' }]).map(o => COLS.map(([, k]) => k === 'exkl' || k === 'steil' ? (o[k] ? 'ja' : 'nein') : o[k]))]; Exporter.download(new Blob(['\ufeff' + rows.map(r => r.map(q).join(';')).join('\r\n')], { type: 'text/csv' }), 'Baucockpit_Referenzobjekte.csv'); };
+      $('#rimp').onclick = () => { const i = document.createElement('input'); i.type = 'file'; i.accept = '.csv,.txt'; i.onchange = async () => {
+        const n = this.importRefs(await i.files[0].text()); await neu(); this.toast(n.msg, 5000);
+      }; i.click(); };
+      this._refCols = COLS;
+    },
+    importRefs(txt) {
+      const rows = this.parseCsv(txt.replace(/^\ufeff/, '')), head = (rows.shift() || []).map(x => x.trim()), COLS = this._refCols; let n = 0, doppelt = 0, weg = 0;
+      if (!head.includes('Objekt') || !head.includes('BKP 2')) return { msg: 'Import nicht möglich: Spaltentitel passen nicht zur Vorlage' };
+      for (const r of rows) {
+        const o = { id: uid('ref') }; for (const [t, k] of COLS) { const i = head.indexOf(t); o[k] = i < 0 ? '' : (r[i] || '').trim(); }
+        if (!o.name) { weg++; continue; }
+        for (const k of ['idx', 'gv', 'ugGv', 'bkp2', 'bkp1', 'bkp4', 'umgFl', 'bkp5']) o[k] = o[k] === '' ? null : this.parsePrice(o[k]);
+        for (const k of ['exkl', 'steil']) o[k] = /^(ja|x|1|true)$/i.test(o[k]);
+        o.use = Object.keys(this.USES).find(k => k === o.use.toLowerCase() || this.USES[k].toLowerCase() === o.use.toLowerCase()) || '';
+        o.standard = Object.keys(Engine.COST_STANDARDS).find(k => k === o.standard.toLowerCase() || Engine.COST_STANDARDS[k].name.toLowerCase() === o.standard.toLowerCase()) || '';
+        if (!o.use || !o.standard) { weg++; continue; } // nicht raten
+        if (this.refs.some(x => x.name === o.name && Number(x.bkp2) === o.bkp2)) { doppelt++; continue; }
+        this.refs.push(o); n++;
+      }
+      return { n, msg: `${n} Objekte importiert${doppelt ? `, ${doppelt} schon vorhanden` : ''}${weg ? `, ${weg} ohne Name, gültige Nutzung oder Standard übersprungen` : ''}` };
+    },
+    async editRef(o) {
+      const it = o ? { ...o } : { id: uid('ref'), name: '', use: 'efh', standard: 'mittel', period: Engine.BPI_LAST };
+      const sel = (n, l, opts) => `<label class="f"><span>${l}</span><select name="${n}">${opts.map(([k, t]) => `<option value="${esc(k)}" ${k === it[n] ? 'selected' : ''}>${esc(t)}</option>`).join('')}</select></label>`;
+      const nf = (n, l) => `<label class="f"><span>${l}</span><input type="number" min="0" step="any" name="${n}" value="${it[n] ?? ''}"></label>`;
+      const per = Object.keys(Engine.BPI).reverse().map(k => [k, k]); if (it.period && !Engine.BPI[it.period]) per.push([it.period, it.period]); per.push(['', 'anderer (Index eintragen)']);
+      const r = await this.dialog(o ? 'Objekt bearbeiten' : 'Neues Referenzobjekt', `<div class="fields">
+        <label class="f" style="grid-column:1/-1"><span>Objekt</span><input type="text" name="name" value="${esc(it.name)}"></label>
+        ${sel('use', 'Nutzung', Object.entries(this.USES))}${sel('standard', 'Ausbaustandard', Object.entries(Engine.COST_STANDARDS).map(([k, s]) => [k, s.name]))}
+        ${sel('period', 'Preisstand (Mitte Bauzeit)', per)}${nf('idx', 'Eigener Index (optional)')}
+        ${nf('gv', 'GV SIA 416 total [m³]')}${nf('ugGv', 'davon UG [m³]')}
+        ${nf('bkp2', 'BKP 2 inkl. Honorare [CHF]')}${nf('bkp1', 'BKP 1 [CHF]')}${nf('bkp4', 'BKP 4 [CHF]')}${nf('umgFl', 'Umgebungsfläche [m²]')}${nf('bkp5', 'BKP 5 ohne Reserve [CHF]')}
+        <div class="stack small"><label><input type="checkbox" name="exkl" ${it.exkl ? 'checked' : ''}> Beträge exkl. MWST</label><label><input type="checkbox" name="steil" ${it.steil ? 'checked' : ''}> Steildach</label></div></div>
+        <p class="small muted">Ohne separate Garage oder Carport. Honorare BKP 29 müssen in BKP 2 enthalten sein.</p>`, [{ label: 'Abbrechen' }, { label: 'Speichern', primary: true }]);
+      if (r.i !== 1) return;
+      for (const [k, v] of Object.entries(r.vals)) it[k] = ['idx', 'gv', 'ugGv', 'bkp2', 'bkp1', 'bkp4', 'umgFl', 'bkp5'].includes(k) ? (v === '' ? null : Number(v)) : v;
+      it.name = it.name.trim() || 'Objekt ohne Namen';
+      const i = this.refs.findIndex(x => x.id === it.id); if (i >= 0) this.refs[i] = it; else this.refs.push(it);
+      await this.saveRefs(); this.go('refs');
+      const e = Engine.refEval(it, this.refCfg.idxNow); if (e.err) this.toast('Gespeichert, zählt noch nicht: ' + e.err, 4000);
     },
     renderSchedule() {
       const p = this.project, el = $('#sched'); if (!el) return; p.schedule = p.schedule || { start: '', months: {} };
