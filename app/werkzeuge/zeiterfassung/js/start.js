@@ -28,7 +28,8 @@ SENDEN.einrichten = form => {
 };
 
 /* ---------- Ereignisse ---------- */
-AKTION.zeige = el => { S.view = el.dataset.v; zeichne(); $('#main').scrollTop = 0; };
+const MERKEN = ['tag', 'kalender', 'woche']; // zuletzt benutzte Ansicht öffnet beim nächsten Mal
+AKTION.zeige = el => { S.view = el.dataset.v; if (MERKEN.includes(S.view)) localStorage.setItem('zeit-ansicht', S.view); zeichne(); $('#main').scrollTop = 0; };
 AKTION.bereich = el => { const g = NAV.find(x => x[0] === el.dataset.b); S.view = S.zuletzt[g[0]] || g[2][0][0]; zeichne(); $('#main').scrollTop = 0; };
 AKTION.zu = dlgZu;
 AKTION.abgleich = async () => { await D.neuAnmelden(); zeichne(); melde(D.modus === 'lokal' ? 'Daten liegen nur auf diesem Gerät' : D.netz ? 'Abgeglichen' : 'Keine Verbindung'); };
@@ -49,6 +50,6 @@ D.beiStatus = statusZeigen; D.beiFehler = melde;
 D.beiAenderung = () => { Z = null; verknuepfungenNachfuehren(); const a = document.activeElement; if (zieh || $('#dlg').open || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#main'))) return; zeichne(); };
 (async () => {
   $('#main').innerHTML = '<div class="page muted">Wird geladen</div>';
-  try { await D.start(); verknuepfungenNachfuehren(); zeichne(); }
+  try { const v = localStorage.getItem('zeit-ansicht'); if (MERKEN.includes(v)) S.view = v; await D.start(); verknuepfungenNachfuehren(); zeichne(); uhrUebernehmen(); zeichne(); }
   catch (e) { $('#main').innerHTML = `<div class="page"><h1>Zeiterfassung konnte nicht starten</h1><p class="lead">${esc(e.message)}</p><button type="button" class="btn primary" data-a="neuLaden">Neu laden</button></div>`; console.error(e); }
 })();

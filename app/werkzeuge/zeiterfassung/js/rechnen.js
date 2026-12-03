@@ -61,6 +61,7 @@
     raster: 0.25, runden: 'nah', // nah | auf
     erfassung: 'dauer',          // dauer | vonbis (Pflicht von/bis, ArGV 1 Art. 73)
     kommentarPflicht: false,
+    ferienAntrag: true,          // Ferien, Kompensation, unbezahlter Urlaub brauchen eine Genehmigung
     angeordnetFaktor: 1,         // 1.25 = Zeitzuschlag 25 %
     hoechstarbeitszeit: 45, ueberzeitJahr: 170,
     mwst: 8.1
@@ -185,6 +186,17 @@
     return null;
   }
 
+  /* ---------- Laufende Uhr ----------
+   * Eine Zeile je Person, als gelöscht markiert (zählt nirgends), festes Datum (nie in einem gesperrten Monat). data leer = Uhr steht. */
+  const uhrZeile = (pid, data) => ({ id: 'laeuft:' + pid, person_id: pid, datum: '2000-01-01', art: 'arbeit', stunden: 0, abrechnung_id: null, geloescht: true, data });
+  function uhrBuchung(E, start, jetzt) { // null = unter einer Minute
+    const a = new Date(start), b = new Date(jetzt), h = (b - a) / 36e5; if (!(h >= 1 / 60)) return null;
+    const hm = d => uhr(d.getHours() * 60 + d.getMinutes()), z = n => String(n).padStart(2, '0');
+    return { datum: a.getFullYear() + '-' + z(a.getMonth() + 1) + '-' + z(a.getDate()), von: hm(a), bis: hm(b), stunden: Math.max(runde(h, E.raster, E.runden), Number(E.raster) || 0.25), lang: h > 14 };
+  }
+  /* Absenzen, die man beantragt: Ferien, Kompensation, unbezahlter Urlaub. Krankheit, Militär usw. nicht. */
+  const brauchtAntrag = (E, art) => E.ferienAntrag !== false && !!art && (art.konto === 'ferien' || art.gutschrift === false || art.lohn === 'unbezahlt');
+
   /* ---------- Schnelleingabe: «gestern 8-11:30 691 Ausschreibung Fenster» ---------- */
   const norm = s => String(s || '').toLowerCase().normalize('NFD').replace(/[̀-ͯ]/g, '');
   function lesen(text, ctx) {
@@ -279,6 +291,6 @@
     return { zeilen, stunden: r2(stunden), ohneAnsatz: r2(ohneAnsatz), aufwand, honorar, rabatt, gekuerzt, netto, neben, zwischen, mwst, total: r5(zwischen + mwst) };
   }
 
-  const R = { r2, r4, r5, tag, iso, plus, wtag, montag, monatsEnde, kw, tageVon, heute, KANTONE, feiertage, STANDARD, einst, gueltig, frei, pensum, tagSoll, ferienTagStd, ferienAnspruch, summe, istProduktiv, startTag, saldo, ferien, ueberzeit, runde, minuten, uhr, dauer, stundenText, norm, lesen, hinweise, ansatzVon, abrechnung };
+  const R = { r2, r4, r5, tag, iso, plus, wtag, montag, monatsEnde, kw, tageVon, heute, KANTONE, feiertage, STANDARD, einst, gueltig, frei, pensum, tagSoll, ferienTagStd, ferienAnspruch, summe, istProduktiv, startTag, saldo, ferien, ueberzeit, runde, minuten, uhr, dauer, stundenText, uhrZeile, uhrBuchung, brauchtAntrag, norm, lesen, hinweise, ansatzVon, abrechnung };
   if (typeof module !== 'undefined' && module.exports) module.exports = R; else root.R = R;
 })(typeof self !== 'undefined' ? self : this);

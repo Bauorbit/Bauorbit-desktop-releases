@@ -89,3 +89,31 @@ header.top { grid-column: 1; min-height: 54px; gap: 22px; } .top .proj { justify
   .kzelle:not(.gewaehlt), .ktag:not(.gewaehlt) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
+
+/* Uhr: Start, Pause, Stopp */
+.play { display: inline-block; width: 9px; height: 11px; background: currentColor; clip-path: polygon(0 0, 100% 50%, 0 100%); margin-right: 7px; flex: none; } .halt { display: inline-block; width: 10px; height: 10px; border-radius: 1.5px; background: currentColor; margin-right: 7px; }
+.btn :is(.play, .halt) { margin-right: 0; } .btn.start { background: var(--ok); border-color: var(--ok); color: #fff; } .btn.stopp { background: var(--ink); border-color: var(--ink); color: #fff; } .btn:is(.start, .stopp):hover { filter: brightness(1.12); }
+.uhr { display: flex; align-items: center; gap: 10px 16px; margin-top: 14px; padding: 10px 14px; border-radius: 8px; background: var(--ok-soft); box-shadow: inset 4px 0 0 var(--ok); } .uhr.pause { background: var(--warn-soft); box-shadow: inset 4px 0 0 var(--warn); }
+.uhr .uz { font-size: 27px; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 112px; line-height: 1.1; } .uwas { border: 0; background: none; padding: 0; text-align: left; font: inherit; color: inherit; min-width: 0; } button.uwas { cursor: pointer; } button.uwas:hover strong { text-decoration: underline; text-underline-offset: 3px; } .uwas strong, .uwas small { display: block; } .uwas small { color: var(--muted); font-size: 12.5px; } .uhr input { flex: 1; min-width: 120px; background: var(--panel); }
+.wahl { display: flex; align-items: center; gap: 6px; margin: 0 0 14px; } .wahl button { display: flex; align-items: center; border: 1px solid var(--line2); border-radius: 7px; background: var(--panel); padding: 5px 10px; font-size: 13px; cursor: pointer; flex: 0 1 270px; min-width: 0; text-align: left; line-height: 1.3; } .wahl button:hover { border-color: var(--ok); } .wahl .play { color: var(--ok); } .wahl button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wahl small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
+#timer > span { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.klaeuft { position: absolute; left: 0; right: 2px; z-index: 2; pointer-events: none; overflow: hidden; padding: 2px 6px; font-size: 12px; line-height: 1.3; border-radius: 4px; background: var(--ok); color: #fff; } .klaeuft b, .klaeuft small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } .klaeuft small { font-weight: 400; font-size: 11px; }
+.fuell { display: block; flex-basis: 100%; height: 3px; margin-top: 5px; background: var(--line); border-radius: 2px; } .fuell i { display: block; height: 100%; background: var(--ok); border-radius: 2px; }
+
+/* Tagesliste */
+.tagw { max-width: 980px; } .streifen { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); } .streifen .kt:first-child { border-left: 0; border-top-left-radius: 7px; }
+.tkopf { padding: 14px 16px 10px; } .tkopf h2 { margin: 0; } .tleer, .tfuss { margin: 0; padding: 2px 16px 16px; } .tfuss { padding-top: 14px; } .tleer + .tfuss { padding-top: 0; }
+.tliste { list-style: none; margin: 0; padding: 0; } .tz { display: flex; align-items: center; gap: 10px; padding: 9px 16px; border-top: 1px solid var(--line); font-variant-numeric: tabular-nums; } .tz .zz { width: 100px; flex: none; color: var(--muted); font-size: 13px; } .tz .punkt { margin: 0; }
+.tw { flex: 1; min-width: 0; border: 0; background: none; padding: 0; text-align: left; font: inherit; color: inherit; } button.tw { cursor: pointer; } button.tw:hover strong { text-decoration: underline; text-underline-offset: 3px; } .tw strong, .tw small { display: block; overflow-wrap: anywhere; } .tw small { color: var(--muted); font-size: 12.5px; }
+.tz .weiter { width: 34px; height: 34px; flex: none; } button.weiter { display: grid; place-items: center; border: 1px solid var(--line2); border-radius: 7px; background: none; color: var(--ok); cursor: pointer; padding: 0; } button.weiter:hover { border-color: var(--ok); } .weiter .play { margin: 0 0 0 2px; }
+.tpause { color: var(--muted); padding-top: 2px; padding-bottom: 2px; } .tpause .punkt { background: none; box-shadow: inset 0 0 0 1.5px var(--faint); } .tpause .weiter { height: 22px; } .tpause b { font-weight: 400; } .tan { background: var(--ok-soft); } .tan .punkt { background: var(--ok); } .tliste .tz:last-child { border-radius: 0 0 7px 7px; }
+.vert { margin: 18px 0 0; max-width: 980px; } .vbar { display: flex; gap: 2px; height: 10px; } .vbar i { border-radius: 2px; min-width: 2px; } .vert ul { list-style: none; display: flex; flex-wrap: wrap; gap: 4px 22px; padding: 0; margin: 9px 0 0; font-size: 13px; font-variant-numeric: tabular-nums; }
+
+/* Team: jetzt, Anträge */
+.jetzt { list-style: none; padding: 0; margin: 0 0 22px; display: flex; flex-wrap: wrap; gap: 10px 34px; } .jetzt li { padding-left: 11px; border-left: 3px solid var(--line2); } .jetzt li.da { border-color: var(--ok); } .jetzt li.pa { border-color: var(--warn); } .jetzt b, .jetzt span { display: block; } .jetzt span { color: var(--muted); font-size: 13px; }
+.kal .k-antrag, .legende .k-antrag { background: repeating-linear-gradient(135deg, #f3dfa8 0 4px, #fff 4px 8px); color: var(--ink); }
+@media (max-width: 700px) {
+  .uhr { flex-wrap: wrap; } .uhr .uwas { flex: 1; } .uhr input { flex-basis: 100%; } .uhr .btn { flex: 1; padding: 10px; } .uhr .luft { display: none; }
+  .schnell { flex-wrap: wrap; } .schnell input { flex-basis: 100%; } .schnell .btn { flex: 1; padding: 10px; } :is(.uhr, .schnell) .btn { justify-content: center; text-align: center; } .wahl > span { display: none; } .wahl button { flex: 1; } .wahl button:nth-of-type(n+3), .zz:empty { display: none; }
+  .streifen .kt:nth-child(2) { border-left: 1px solid var(--line); } .tz { padding: 9px 10px; gap: 8px; } .tz .zz { width: 78px; font-size: 12px; } .fuell { width: 80%; flex: none; }
+}

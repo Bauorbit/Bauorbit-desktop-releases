@@ -64,9 +64,9 @@ function gesperrt(pid, datum, e) {
 /* ---------- Eintrag anlegen ---------- */
 function neuerEintrag(p, o) {
   const z = zett(), pr = z.projekte.get(o.projekt), ka = z.kostenarten.get(o.kostenart);
-  if (o.art === 'absenz') return { id: D.id(), person_id: p.id, datum: o.datum, art: 'absenz', stunden: R.r4(o.stunden), data: { absenzart: o.absenzart, text: o.text || '', neu: new Date().toISOString() } };
+  if (o.art === 'absenz') return { id: D.id(), person_id: p.id, datum: o.datum, art: 'absenz', stunden: R.r4(o.stunden), data: Object.assign({ absenzart: o.absenzart, text: o.text || '', neu: new Date().toISOString() }, antragNoetig(o.absenzart) ? { antrag: 'offen', antragId: o.antragId || D.id() } : {}) };
   return {
-    id: D.id(), person_id: p.id, datum: o.datum, art: 'arbeit', stunden: R.runde(o.stunden, z.E.raster, z.E.runden), abrechnung_id: null,
+    id: o.id || D.id(), person_id: p.id, datum: o.datum, art: 'arbeit', stunden: R.runde(o.stunden, z.E.raster, z.E.runden), abrechnung_id: null,
     data: {
       projekt: o.projekt || '', kostenart: o.kostenart || '', phase: o.phase || '', text: o.text || '', von: o.von || '', bis: o.bis || '', angeordnet: !!o.angeordnet,
       verrechenbar: o.verrechenbar != null ? !!o.verrechenbar : verrechenbarStandard(pr, ka),
@@ -74,6 +74,7 @@ function neuerEintrag(p, o) {
     }
   };
 }
+const antragNoetig = art => !D.verwaltung && R.brauchtAntrag(zett().E, (zett().absenzarten.get(art) || {}).data);
 const verrechenbarStandard = (pr, ka) => !!pr && pr.data.produktiv !== false && pr.data.verrechenbar !== false && !(ka && ka.data.verrechenbar === false);
 /* Pflichtangaben prüfen → Fehlertext oder '' */
 function eintragFehler(e) {
@@ -91,7 +92,7 @@ function eintragFehler(e) {
 /* ---------- Zeichnen ---------- */
 /* Vier Bereiche; mehrere Ansichten eines Bereichs stehen in der zweiten Zeile */
 const NAV = [
-  ['zeit', 'Zeit', [['kalender', 'Kalender'], ['woche', 'Blatt'], ['monat', 'Monat'], ['jahr', 'Jahr']]],
+  ['zeit', 'Zeit', [['tag', 'Tag'], ['kalender', 'Woche'], ['woche', 'Blatt'], ['monat', 'Monat'], ['jahr', 'Jahr']]],
   ['abwesenheit', 'Abwesenheit', [['absenzen', 'Abwesenheit']]],
   ['projekte', 'Projekte', [['projekte', 'Projekte']]],
   ['verwaltung', 'Verwaltung', [['team', 'Team'], ['auswertung', 'Auswertung'], ['abrechnung', 'Abrechnung'], ['buchhaltung', 'Lohn und Buchhaltung'], ['personen', 'Personen'], ['einstellungen', 'Einstellungen']]]
@@ -116,7 +117,7 @@ function zeichne() {
   if (k) { const n = document.querySelector(`[data-k="${CSS.escape(k)}"]`); if (n) { n.focus({ preventScroll: true }); if (n.select && n.type === 'text') n.select(); } }
   statusZeigen(); if (window.timerZeichnen) timerZeichnen();
 }
-const zaehlerTeam = () => { const n = Object.values(D.t.monate).filter(m => !m.geloescht && m.status === 'eingereicht').length; return n ? ` <span class="chip warn" title="Eingereichte Monate">${n}</span>` : ''; };
+const zaehlerTeam = () => { const n = Object.values(D.t.monate).filter(m => !m.geloescht && m.status === 'eingereicht').length + antraege().length; return n ? ` <span class="chip warn" title="Eingereichte Monate und Anträge">${n}</span>` : ''; };
 function statusZeigen() {
   const b = $('#save-state'), n = D.ausgang.length; b.classList.toggle('dirty', !!(n || D.fehler || !D.netz));
   b.querySelector('span').textContent = D.modus === 'lokal' ? 'nur auf diesem Gerät' : D.fehler ? D.fehler : !D.netz ? `offline${n ? `, ${n} Änderung${n > 1 ? 'en' : ''} warten` : ''}` : n ? 'speichert' : 'gespeichert';

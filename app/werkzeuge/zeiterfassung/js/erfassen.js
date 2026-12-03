@@ -1,20 +1,24 @@
-/* Zeiterfassung – Erfassen: Schnelleingabe, Formular, Wochenblatt, Monat, Jahr, Absenzen, Stoppuhr */
+/* Zeiterfassung – Erfassen: Schnelleingabe, Formular, Wochenblatt, Monat, Jahr, Absenzen, Anträge */
 'use strict';
 
 const datumNav = (a, titel, jetzt) => `<div class="datumnav"><button class="btn" type="button" data-a="${a}" data-n="-1" aria-label="Zurück">‹</button><h1>${titel}</h1><button class="btn" type="button" data-a="${a}" data-n="1" aria-label="Weiter">›</button>${jetzt ? `<button class="btn ghost" type="button" data-a="${a}" data-n="0">${jetzt}</button>` : ''}</div>`;
 const sperreText = (pid, d) => { const t = gesperrt(pid, d); return t ? `<div class="note warn">${esc(t)}.${D.verwaltung ? ' Unter Team wieder öffnen.' : ' Zum Ändern Verwaltung fragen oder unter Monat zurückziehen.'}</div>` : ''; };
 
 /* Häufigste Arbeiten der letzten 45 Tage, im Formular mit einem Klick wählbar */
-function haeufig(p) {
+function haeufigListe(p, n) {
   const z = zett(), ab = R.plus(R.heute(), -45), g = {}; z.von(p.id).forEach(e => { if (e.art !== 'arbeit' || e.datum < ab) return; if (e.data.projekt && (!z.projekte.has(e.data.projekt) || z.projekte.get(e.data.projekt).data.status === 'abgeschlossen')) return; const k = zKey(e); g[k] = (g[k] || 0) + 1; });
-  const l = Object.keys(g).sort((a, b) => g[b] - g[a]).slice(0, 6); if (!l.length) return '';
+  return Object.keys(g).filter(q => q !== '||').sort((a, b) => g[b] - g[a]).slice(0, n);
+}
+function haeufig(p) {
+  const l = haeufigListe(p, 6); if (!l.length) return '';
   return `<div class="haeufig">${l.map(q => { const [pr, ka, ph] = q.split('|'), m = [pr && ka ? kaName(ka) : '', ph ? 'Phase ' + ph : ''].filter(Boolean).join(', '); return `<button type="button" data-a="vorlage" data-q="${esc(q)}"><i class="punkt" style="background:${farbe(pr)}"></i><span>${esc(pr ? projName(pr) : kaName(ka))}${m ? `<small>${esc(m)}</small>` : ''}</span></button>`; }).join('')}</div>`;
 }
 /* Budget des gewählten Projekts; nur die Verwaltung kennt Budget und alle Stunden */
+const budgetChip = (h, b) => !b || h < b * 0.8 ? '' : h > b ? '<span class="chip fail">überschritten</span>' : '<span class="chip warn">bald aufgebraucht</span>';
 function budgetZeigen() {
   const x = $('#budget-info'), id = feld('projekt'), b = D.verwaltung && id ? Number((zett().finanz.get('finanz:' + id) || { data: {} }).data.budgetStd) || 0 : 0; if (!x) return; if (!b) { x.innerHTML = ''; return; }
   const h = zett().eintraege.reduce((s, e) => s + (e.art === 'arbeit' && e.data.projekt === id ? Number(e.stunden) : 0), 0);
-  x.innerHTML = `<div class="budget"><div class="bar"><i class="${h > b ? 'over' : ''}" style="width:${Math.min(100, h / b * 100)}%"></i></div><span class="small">${fh(h)} von ${fh(b)} Std. Budget gebucht</span></div>`;
+  x.innerHTML = `<div class="budget"><div class="bar"><i class="${h > b ? 'over' : ''}" style="width:${Math.min(100, h / b * 100)}%"></i></div><span class="small">${fh(h)} von ${fh(b)} Std. Budget gebucht</span> ${budgetChip(h, b)}</div>`;
 }
 
 /* ---------- Schnelleingabe ---------- */
@@ -55,7 +59,7 @@ function eintragDialog(e, o, fehler) {
     <div id="ks-hinweis"></div></fieldset>`,
     { ok: zu ? '' : e ? 'Speichern' : 'Eintragen', links: zu || !e ? '' : `<button type="button" class="btn ghost" data-a="kopieren" data-id="${esc(e.id)}">Auf heute kopieren</button><button type="button" class="btn ghost" data-a="loeschEintrag" data-id="${esc(e.id)}">Löschen</button>` }, () => {
       const h = R.stundenText(feld('stunden')) || R.dauer(feld('von'), feld('bis'));
-      const n = neuerEintrag(p, { datum: feld('datum'), stunden: h || 0, projekt: feld('projekt'), kostenart: feld('kostenart'), phase: feld('phase'), text: feld('text').trim(), von: feld('von'), bis: feld('bis'), angeordnet: feld('angeordnet'), verrechenbar: feld('verrechenbar') });
+      const n = neuerEintrag(p, { id: e ? '' : v.id, datum: feld('datum'), stunden: h || 0, projekt: feld('projekt'), kostenart: feld('kostenart'), phase: feld('phase'), text: feld('text').trim(), von: feld('von'), bis: feld('bis'), angeordnet: feld('angeordnet'), verrechenbar: feld('verrechenbar') });
       n.data.qualifikation = feld('qualifikation'); n.data.kostenstelle = feld('kostenstelle');
       const x = e ? Object.assign({}, e, { datum: n.datum, stunden: n.stunden, data: Object.assign({}, e.data, n.data, { neu: e.data.neu }) }) : n, fehl = eintragFehler(x) || (e ? gesperrt(e.person_id, e.datum, e) : '');
       if (fehl) { melde(fehl); return false; }
@@ -89,30 +93,10 @@ function absenzEintragDialog(e) {
   dialog(k ? 'Korrektur' : 'Absenz', `${zu ? `<div class="note warn">${esc(zu)}</div>` : ''}<fieldset ${zu ? 'disabled' : ''}>${k ? `<p>${esc(eText(e))} vom ${fd(e.datum)}</p>` : f('Art', `<select name="absenzart">${optMap(z.absenzarten, e.data.absenzart)}</select>`)}
     <div class="fields">${f('Datum', inpD('datum', e.datum, 'required'))}${f('Stunden', inp('stunden', R.r2(e.stunden), 'inputmode="decimal"'))}</div>${f('Bemerkung', inp('text', e.data.text || ''))}</fieldset>`,
     { ok: zu ? '' : 'Speichern', links: zu ? '' : `<button type="button" class="btn ghost" data-a="loeschEintrag" data-id="${esc(e.id)}">Löschen</button>` }, () => {
-      const h = zahl(feld('stunden')), x = Object.assign({}, e, { datum: feld('datum'), stunden: h, data: Object.assign({}, e.data, { text: feld('text') }, k ? {} : { absenzart: feld('absenzart') }) }), t = k ? (h ? gesperrt(x.person_id, x.datum, x) : 'Stunden fehlen') : eintragFehler(x);
+      const h = zahl(feld('stunden')), x = Object.assign({}, e, { datum: feld('datum'), stunden: h, data: Object.assign({}, e.data, { text: feld('text') }, k ? {} : { absenzart: feld('absenzart') }, k || D.verwaltung ? {} : antragNoetig(feld('absenzart')) ? { antrag: 'offen', antragId: e.data.antragId || D.id() } : { antrag: '' }) }), t = k ? (h ? gesperrt(x.person_id, x.datum, x) : 'Stunden fehlen') : eintragFehler(x);
       if (t) { melde(t); return false; } D.schreib('eintraege', x); nachAenderung(); return true;
     });
 }
-
-/* ========== Stoppuhr ========== */
-const tKey = () => 'zeit-stoppuhr:' + D.schluessel + ':' + S.person;
-const timerLesen = () => { try { return JSON.parse(localStorage.getItem(tKey())); } catch (e) { return null; } };
-function timerZeichnen() {
-  const x = $('#timer'); if (!S.person || D.fehlt || !zett().eingerichtet) { x.innerHTML = ''; return; } const t = timerLesen();
-  if (!t) { x.innerHTML = `<button type="button" class="btn sm" data-a="timerStart">Stoppuhr starten</button>`; return; }
-  const s = Math.max(0, Math.floor((Date.now() - t.start) / 1000)), txt = `${Math.floor(s / 3600)}:${String(Math.floor(s / 60) % 60).padStart(2, '0')}:${String(s % 60).padStart(2, '0')}`, u = x.querySelector('b');
-  if (u) u.textContent = txt; else x.innerHTML = `<b>${txt}</b><button type="button" class="btn sm primary" data-a="timerStop">Stoppen</button>`;
-}
-setInterval(() => { if (!document.hidden && $('#timer b')) timerZeichnen(); }, 1000);
-AKTION.timerStart = () => { localStorage.setItem(tKey(), JSON.stringify({ start: Date.now() })); timerZeichnen(); };
-AKTION.timerStop = () => {
-  const t = timerLesen(), a = new Date(t.start), b = new Date(), E = zett().E, hm = d => String(d.getHours()).padStart(2, '0') + ':' + String(d.getMinutes()).padStart(2, '0'), iso = a.getFullYear() + '-' + String(a.getMonth() + 1).padStart(2, '0') + '-' + String(a.getDate()).padStart(2, '0'), h = (b - a) / 36e5;
-  const lang = h > 14 ? 'Die Stoppuhr lief über 14 Stunden. Bitte Zeiten prüfen.' : '';
-  eintragDialog(null, { datum: iso, von: hm(a), bis: lang ? '' : hm(b), stunden: lang ? '' : Math.max(R.runde(h, E.raster, E.runden), Number(E.raster)) }, lang);
-  const ok = dlgOk; dlgOk = () => { const r = ok(); if (r) { localStorage.removeItem(tKey()); $('#timer').innerHTML = ''; timerZeichnen(); } return r; };
-  $('#dlg-f').insertAdjacentHTML('afterbegin', '<button type="button" class="btn ghost" data-a="timerWeg">Zeit verwerfen</button>');
-};
-AKTION.timerWeg = () => { localStorage.removeItem(tKey()); $('#timer').innerHTML = ''; timerZeichnen(); dlgZu(); };
 
 /* ========== Wochenblatt ========== */
 const zKey = e => [e.data.projekt || '', e.data.kostenart || '', e.data.phase || ''].join('|');
@@ -230,25 +214,44 @@ AKTION.jahrCsv = () => { const p = person(), y = S.jahr, sp = MON.map((_, i) => 
 ANSICHT.absenzen = () => {
   const p = person(), z = zett(), y = S.jahr, F = ferien(p, y), l = z.von(p.id).filter(e => e.art === 'absenz' && e.datum.slice(0, 4) === String(y)), tg = h => F.tagStd ? fh(h / F.tagStd) : '';
   // zusammenhängende Einträge gleicher Art zu Zeiträumen fassen
-  const bl = []; l.slice().sort((a, b) => a.data.absenzart.localeCompare(b.data.absenzart) || (a.datum < b.datum ? -1 : 1)).forEach(e => { const b = bl[bl.length - 1]; const nah = b && b.art === e.data.absenzart && b.text === (e.data.text || '') && !R.tageVon(R.plus(b.bis, 1), e.datum).slice(0, -1).some(d => R.tagSoll(z.E, p, d).soll > 0); if (nah) { b.bis = e.datum; b.h += Number(e.stunden); b.ids.push(e.id); } else bl.push({ art: e.data.absenzart, von: e.datum, bis: e.datum, h: Number(e.stunden), text: e.data.text || '', ids: [e.id] }); });
+  const bl = []; l.slice().sort((a, b) => a.data.absenzart.localeCompare(b.data.absenzart) || (a.datum < b.datum ? -1 : 1)).forEach(e => { const b = bl[bl.length - 1]; const nah = b && b.art === e.data.absenzart && b.text === (e.data.text || '') && b.antrag === (e.data.antrag || '') && !R.tageVon(R.plus(b.bis, 1), e.datum).slice(0, -1).some(d => R.tagSoll(z.E, p, d).soll > 0); if (nah) { b.bis = e.datum; b.h += Number(e.stunden); b.ids.push(e.id); } else bl.push({ art: e.data.absenzart, von: e.datum, bis: e.datum, h: Number(e.stunden), text: e.data.text || '', antrag: e.data.antrag || '', ids: [e.id] }); });
   bl.sort((a, b) => a.von < b.von ? 1 : -1); const sum = {}; l.forEach(e => { sum[e.data.absenzart] = (sum[e.data.absenzart] || 0) + Number(e.stunden); });
   return `<div class="page"><div class="row between">${datumNav('jahrWeiter', 'Ferien und Absenzen ' + y, y === +R.heute().slice(0, 4) ? '' : 'Aktuelles Jahr')}<button type="button" class="btn primary" data-a="absenzNeu">Absenz eintragen</button></div>
     <div class="grid g2 abstand"><section><h2>Ferienkonto</h2><table class="t"><thead><tr><th></th><th class="r">Tage</th><th class="r">Std.</th></tr></thead><tbody>
       ${[['Übertrag', F.uebertrag], ['Anspruch ' + y, F.anspruch], ...(F.korrektur ? [['Korrekturen', F.korrektur]] : []), ['Bezogen', -F.bezogen], ['Geplant', -F.geplant]].map(([t, h]) => `<tr><td>${t}</td><td class="r">${tg(h)}</td><td class="r">${fh(h)}</td></tr>`).join('')}<tr class="sum"><td>Noch offen</td><td class="r ${vz(F.rest)}">${tg(F.rest)}</td><td class="r ${vz(F.rest)}">${fh(F.rest)}</td></tr></tbody></table><p class="small muted">Ein Ferientag entspricht ${fh(F.tagStd)} Std. (Wochensoll geteilt durch 5).</p></section>
       <section><h2>Absenzen nach Art</h2>${Object.keys(sum).length ? `<table class="t"><thead><tr><th>Art</th><th class="r">Tage</th><th class="r">Std.</th></tr></thead><tbody>${Object.entries(sum).map(([k, h]) => `<tr><td>${esc(absName(k))}</td><td class="r">${tg(h)}</td><td class="r">${fh(h)}</td></tr>`).join('')}</tbody></table>` : '<div class="empty">Keine Absenzen in diesem Jahr.</div>'}</section></div>
-    ${bl.length ? `<h2>Zeiträume</h2><div class="scroll"><table class="t"><thead><tr><th>Zeitraum</th><th>Art</th><th>Bemerkung</th><th class="r">Std.</th><th></th></tr></thead><tbody>${bl.map(b => `<tr><td class="nowrap">${fd(b.von)}${b.bis !== b.von ? ' bis ' + fd(b.bis) : ''}</td><td>${esc(absName(b.art))}${b.von > R.heute() ? ' <span class="chip info">geplant</span>' : ''}</td><td>${esc(b.text)}</td><td class="r">${fh(b.h)}</td><td class="r"><button type="button" class="btn sm ghost" data-a="absenzWeg" data-ids="${esc(b.ids.join(','))}">Löschen</button></td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
+    ${abgelehnte(p, y)}${bl.length ? `<h2>Zeiträume</h2><div class="scroll"><table class="t"><thead><tr><th>Zeitraum</th><th>Art</th><th>Bemerkung</th><th class="r">Std.</th><th></th></tr></thead><tbody>${bl.map(b => `<tr><td class="nowrap">${fd(b.von)}${b.bis !== b.von ? ' bis ' + fd(b.bis) : ''}</td><td>${esc(absName(b.art))}${b.antrag === 'offen' ? ' <span class="chip warn">beantragt</span>' : b.antrag === 'genehmigt' ? ' <span class="chip ok">genehmigt</span>' : b.von > R.heute() ? ' <span class="chip info">geplant</span>' : ''}</td><td>${esc(b.text)}</td><td class="r">${fh(b.h)}</td><td class="r"><button type="button" class="btn sm ghost" data-a="absenzWeg" data-ids="${esc(b.ids.join(','))}">Löschen</button></td></tr>`).join('')}</tbody></table></div>` : ''}</div>`;
 };
 function absenzPlan() { // Tage und Stunden aus dem offenen Dialog
   const z = zett(), p = person(), von = feld('von'), bis = feld('bis') || von, um = feld('umfang'); if (!von || bis < von || R.tag(bis) - R.tag(von) > 400) return [];
   if (um === 'stunden') { const h = R.stundenText(feld('stunden')); return h > 0 ? [{ d: von, h }] : []; }
   return R.tageVon(von, bis).map(d => ({ d, h: R.r4(R.tagSoll(z.E, p, d).soll * (um === 'halb' ? 0.5 : 1)) })).filter(x => x.h > 0);
 }
-WECHSEL.absenz = () => { const l = absenzPlan(), p = person(), n = l.reduce((s, x) => s + x.h, 0), z = zett(), alt = z.von(p.id).filter(e => l.some(x => x.d === e.datum) && e.art !== 'korrektur'), el = $('#dlg-form').elements; el.stunden.closest('label').hidden = feld('umfang') !== 'stunden'; el.bis.closest('label').hidden = feld('umfang') === 'stunden'; $('#abs-info').innerHTML = l.length ? `${l.length} Arbeitstag${l.length > 1 ? 'e' : ''}, ${fh(n)} Std. Wochenenden, Feiertage und freie Tage zählen nicht.${alt.length ? ` <span class="neg">An ${new Set(alt.map(e => e.datum)).size} Tag(en) ist schon etwas erfasst.</span>` : ''}` : 'Kein Arbeitstag im Zeitraum.'; };
+WECHSEL.absenz = () => { const l = absenzPlan(), p = person(), n = l.reduce((s, x) => s + x.h, 0), z = zett(), alt = z.von(p.id).filter(e => l.some(x => x.d === e.datum) && e.art !== 'korrektur'), el = $('#dlg-form').elements; el.stunden.closest('label').hidden = feld('umfang') !== 'stunden'; el.bis.closest('label').hidden = feld('umfang') === 'stunden'; $('#abs-info').innerHTML = l.length ? `${l.length} Arbeitstag${l.length > 1 ? 'e' : ''}, ${fh(n)} Std. Wochenenden, Feiertage und freie Tage zählen nicht.${alt.length ? ` <span class="neg">An ${new Set(alt.map(e => e.datum)).size} Tag(en) ist schon etwas erfasst.</span>` : ''}${ferienVorschau(p, l)}` : 'Kein Arbeitstag im Zeitraum.'; $('#dlg-f [type=submit]').textContent = antragNoetig(feld('art')) ? 'Beantragen' : 'Eintragen'; };
+/* Feriensaldo vor und nach dem Eintrag, je Jahr */
+function ferienVorschau(p, l) {
+  if (((zett().absenzarten.get(feld('art')) || {}).data || {}).konto !== 'ferien') return '';
+  return [...new Set(l.map(x => x.d.slice(0, 4)))].map(y => { const F = ferien(p, +y), n = l.filter(x => x.d.slice(0, 4) === y).reduce((s, x) => s + x.h, 0), t = F.tagStd || 1, nach = (F.rest - n) / t; return `<br>Ferien ${y}: ${fh(F.rest / t)} Tage übrig, danach <b class="${nach < -0.001 ? 'neg' : ''}">${fh(nach)}</b>`; }).join('');
+}
 AKTION.absenzNeu = () => {
-  const z = zett(); dialog('Absenz eintragen', `${f('Art', `<select name="art" autofocus>${optMap(z.absenzarten, 'ferien')}</select>`)}<div class="fields">${f('Von', inpD('von', S.datum, 'required data-c="absenz"'))}${f('Bis', inpD('bis', S.datum, 'data-c="absenz"'))}${f('Umfang', `<select name="umfang" data-c="absenz">${opt('ganz', 'Ganze Tage')}${opt('halb', 'Halbe Tage')}${opt('stunden', 'Stunden an einem Tag')}</select>`)}${f('Stunden', inp('stunden', '', 'inputmode="decimal" data-c="absenz"'))}</div>${f('Bemerkung', inp('text', ''))}<p class="small" id="abs-info"></p>`, { ok: 'Eintragen' }, () => {
+  const z = zett(); dialog('Absenz eintragen', `${f('Art', `<select name="art" data-c="absenz" autofocus>${optMap(z.absenzarten, 'ferien')}</select>`)}<div class="fields">${f('Von', inpD('von', S.datum, 'required data-c="absenz"'))}${f('Bis', inpD('bis', S.datum, 'data-c="absenz"'))}${f('Umfang', `<select name="umfang" data-c="absenz">${opt('ganz', 'Ganze Tage')}${opt('halb', 'Halbe Tage')}${opt('stunden', 'Stunden an einem Tag')}</select>`)}${f('Stunden', inp('stunden', '', 'inputmode="decimal" data-c="absenz"'))}</div>${f('Bemerkung', inp('text', ''))}<p class="small" id="abs-info"></p>`, { ok: 'Eintragen' }, () => {
     const l = absenzPlan(), p = person(); if (!l.length) { melde('Kein Arbeitstag im Zeitraum'); return false; }
     const zu = l.map(x => gesperrt(p.id, x.d)).find(Boolean); if (zu) { melde(zu); return false; }
-    D.schreib('eintraege', l.map(x => neuerEintrag(p, { art: 'absenz', datum: x.d, stunden: x.h, absenzart: feld('art'), text: feld('text').trim() }))); S.jahr = +l[0].d.slice(0, 4); nachAenderung(); melde(`${absName(feld('art'))}: ${l.length} Tag${l.length > 1 ? 'e' : ''} eingetragen`); return true;
+    const antragId = D.id(), an = antragNoetig(feld('art')); D.schreib('eintraege', l.map(x => neuerEintrag(p, { antragId, art: 'absenz', datum: x.d, stunden: x.h, absenzart: feld('art'), text: feld('text').trim() }))); S.jahr = +l[0].d.slice(0, 4); nachAenderung(); melde(`${absName(feld('art'))}: ${l.length} Tag${l.length > 1 ? 'e' : ''} ${an ? 'beantragt' : 'eingetragen'}`); return true;
   }); WECHSEL.absenz();
 };
 AKTION.absenzWeg = el => { const l = el.dataset.ids.split(',').map(i => D.t.eintraege[i]), zu = l.map(e => gesperrt(e.person_id, e.datum, e)).find(Boolean); if (zu) return melde(zu); frage(`${absName(l[0].data.absenzart)} (${l.length} Tag${l.length > 1 ? 'e' : ''}) löschen?`, 'Löschen', () => { D.loesche('eintraege', l); nachAenderung(); }); };
+
+/* ---------- Anträge: Absenzen mit data.antrag = offen, je Antrag (antragId) zusammengefasst ---------- */
+function antraege() {
+  const g = new Map(); zett().eintraege.forEach(e => { if (e.art !== 'absenz' || e.data.antrag !== 'offen') return; const k = e.person_id + '|' + (e.data.antragId || e.id), x = g.get(k) || { k, pid: e.person_id, art: e.data.absenzart, text: e.data.text || '', h: 0, l: [] }; x.h += Number(e.stunden); x.l.push(e); g.set(k, x); });
+  return [...g.values()].map(x => Object.assign(x, { von: x.l[0].datum, bis: x.l[x.l.length - 1].datum })).sort((a, b) => a.von < b.von ? -1 : 1);
+}
+const antragFinden = el => antraege().find(x => x.k === el.dataset.antrag), antragStand = (x, s) => x.l.map(e => Object.assign({}, e, { geloescht: s.antrag === 'abgelehnt', data: Object.assign({}, e.data, s, { antragAm: new Date().toISOString() }) }));
+AKTION.antragJa = el => { const x = antragFinden(el); if (!x) return; D.schreib('eintraege', antragStand(x, { antrag: 'genehmigt' })); nachAenderung(); melde(`${absName(x.art)} von ${pname(x.pid)} genehmigt`); };
+AKTION.antragNein = el => { const x = antragFinden(el); if (x) dialog('Antrag ablehnen', `<p>${esc(pname(x.pid))}: ${esc(absName(x.art))} ${fd(x.von)}${x.bis !== x.von ? ' bis ' + fd(x.bis) : ''}</p>${f('Begründung', inp('grund', '', 'required autofocus'))}`, { ok: 'Ablehnen' }, () => { D.schreib('eintraege', antragStand(x, { antrag: 'abgelehnt', grund: feld('grund').trim() })); nachAenderung(); melde('Antrag abgelehnt'); return true; }); };
+/* Abgelehnte Anträge sind gelöschte Einträge mit Begründung; die Person sieht sie im betreffenden Jahr */
+function abgelehnte(p, y) {
+  const g = {}; Object.values(D.t.eintraege).forEach(e => { if (e.geloescht && e.person_id === p.id && e.data.antrag === 'abgelehnt' && e.datum.slice(0, 4) === String(y)) { const k = e.data.antragId || e.id; (g[k] = g[k] || []).push(e); } });
+  return Object.values(g).map(l => { const d = l.map(e => e.datum).sort(); return `<div class="note warn">Abgelehnt: ${esc(absName(l[0].data.absenzart))} ${fd(d[0])}${d.length > 1 ? ' bis ' + fd(d[d.length - 1]) : ''}. ${esc(l[0].data.grund || '')}</div>`; }).join('');
+}

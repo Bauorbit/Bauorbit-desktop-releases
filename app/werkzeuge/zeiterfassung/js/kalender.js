@@ -12,8 +12,8 @@ function wochenKopf(p, mo) {
   const g = summe(p, mo, R.plus(mo, 6)), sa = saldo(p, gestern()), fe = ferien(p, +S.datum.slice(0, 4)), soll = g.soll + g.vorhol, so = R.plus(mo, 6), zu = R.tageVon(mo, so).every(d => gesperrt(p.id, d)); // Woche über zwei Monate: offen bleibt offen
   return `<div class="row between wkopf">${datumNav('wocheWeiter', `${+mo.slice(8)}. ${MON[+mo.slice(5, 7) - 1].slice(0, 3)} bis ${+so.slice(8)}. ${MON[+so.slice(5, 7) - 1].slice(0, 3)}`, R.montag(R.heute()) === mo ? '' : 'Diese Woche')}
     <dl class="saldi"><div><dt>Woche ${R.kw(mo).kw}</dt><dd>${fh(g.verbucht)} <small>von ${fh(soll)}</small></dd></div><div><dt>Überstunden</dt><dd class="${vz(sa)}">${fvz(sa)}</dd></div><div><dt>Ferien übrig</dt><dd class="${fe.rest < 0 ? 'neg' : ''}">${fe.tagStd ? fh(fe.rest / fe.tagStd) + ' <small>Tage</small>' : fh(fe.rest) + ' <small>Std.</small>'}</dd></div></dl></div>
-    ${sperreText(p.id, S.datum)}
-    ${zu ? '' : `<form class="schnell" data-s="schnell"><input type="text" id="schnell" data-k="schnell" data-i="schnell" autocomplete="off" placeholder="Schnell eintippen: 3.5 691 Ausschreibung Fenster" aria-label="Schnelleingabe" aria-describedby="schnell-info"><button class="btn primary" type="button" data-a="neuEintrag">Zeit erfassen</button></form><p class="small" id="schnell-info"></p>`}`;
+    ${sperreText(p.id, S.datum)}${uhrLeiste()}
+    ${zu ? '' : `<form class="schnell" data-s="schnell"><input type="text" id="schnell" data-k="schnell" data-i="schnell" autocomplete="off" placeholder="Projekt und Arbeit, zum Nachtragen mit Stunden: 3.5 691 Ausschreibung Fenster" aria-label="Schnelleingabe" aria-describedby="schnell-info">${S.person === uhrPerson() ? `<button class="btn start" type="button" data-a="uhrStart">${PLAY}${(timerLesen() || {}).start ? 'Wechseln' : 'Start'}</button>` : ''}<button class="btn" type="button" data-a="neuEintrag">Eintragen</button></form><p class="small" id="schnell-info"></p>${uhrWahl(p)}`}`;
 }
 
 /* Überlappende Einträge nebeneinander legen */
@@ -24,24 +24,29 @@ function spuren(l) {
     let s = 0; while (gr.some(y => y.spur === s && y.b > x.a)) s++; x.spur = s; gr.push(x); ende = Math.max(ende, x.b);
   }); fertig(); return aus;
 }
+const tagKl = (p, d) => [d === S.datum ? 'gewaehlt' : '', d === R.heute() ? 'heute' : '', R.tagSoll(zett().E, p, d).soll > 0 ? '' : 'frei', gesperrt(p.id, d) ? 'zu' : ''].join(' ');
+function tagKopf(p, d, i) {
+  const s = summe(p, d, d), soll = s.soll + s.vorhol, fr = R.frei(zett().E, d), vorbei = d < R.heute() && d >= R.startTag(p);
+  return `<button type="button" class="kt ${tagKl(p, d)}" data-a="zuTag" data-d="${d}" aria-pressed="${d === S.datum}" title="${esc(fdl(d) + (fr ? ', ' + fr.name : ''))}"><b>${TAG[i]} ${+d.slice(8)}.</b><span>${fr && !s.verbucht ? esc(fr.name) : soll || s.verbucht ? fh(s.verbucht) : ''}</span>${vorbei && (soll || s.verbucht) && R.r2(s.diff) ? `<em class="${vz(s.diff)}">${fvz(s.diff)}</em>` : ''}${soll ? `<i class="fuell"><i style="width:${Math.min(100, s.verbucht / soll * 100)}%"></i></i>` : ''}</button>`;
+}
 ANSICHT.kalender = () => {
   const p = person(), z = zett(), mo = R.montag(S.datum), tage = R.tageVon(mo, R.plus(mo, 6)), l = z.von(p.id).filter(e => e.datum >= mo && e.datum <= tage[6] && e.art !== 'korrektur');
   const mitZeit = e => e.art === 'arbeit' && minVon(e.data.von) != null && minVon(e.data.bis) != null, t = l.filter(mitZeit); let a = 6, b = 20;
   t.forEach(e => { const v = minVon(e.data.von), n = minVon(e.data.bis); a = Math.min(a, Math.floor(v / 60)); b = Math.max(b, n > v ? Math.ceil(n / 60) : 24); });
-  const jetzt = new Date(), jm = jetzt.getHours() * 60 + jetzt.getMinutes(), y = m => (m / 60 - a) * PXH, kl = d => [d === S.datum ? 'gewaehlt' : '', d === R.heute() ? 'heute' : '', R.tagSoll(z.E, p, d).soll > 0 ? '' : 'frei', gesperrt(p.id, d) ? 'zu' : ''].join(' ');
-  const kopf = (d, i) => { const s = summe(p, d, d), soll = s.soll + s.vorhol, fr = R.frei(z.E, d), vorbei = d < R.heute() && d >= R.startTag(p); return `<button type="button" class="kt ${kl(d)}" data-a="zuTag" data-d="${d}" aria-pressed="${d === S.datum}" title="${esc(fdl(d) + (fr ? ', ' + fr.name : ''))}"><b>${TAG[i]} ${+d.slice(8)}.</b><span>${fr && !s.verbucht ? esc(fr.name) : soll || s.verbucht ? fh(s.verbucht) : ''}</span>${vorbei && (soll || s.verbucht) && R.r2(s.diff) ? `<em class="${vz(s.diff)}">${fvz(s.diff)}</em>` : ''}</button>`; };
+  const lf = S.person === uhrPerson() && timerLesen(), la = lf && lf.start ? laeuftLage(lf) : null, ld = la && isoVon(lf.start); if (la && tage.includes(ld)) { a = Math.min(a, Math.floor(la.a / 60)); b = Math.max(b, Math.min(24, Math.ceil((la.b + 1) / 60))); }
+  const jetzt = new Date(), jm = jetzt.getHours() * 60 + jetzt.getMinutes(), y = m => (m / 60 - a) * PXH, kl = d => tagKl(p, d);
   const chip = e => `<button type="button" class="kchip ${e.art === 'absenz' ? (e.data.absenzart === 'ferien' ? 'ferien' : 'absenz') : ''}" style="--f:${farbe(e.data.projekt)}" data-a="eintrag" data-id="${esc(e.id)}" title="${esc([eText(e), e.data.text].filter(Boolean).join(': '))}"><span>${esc(eText(e))}</span><b>${fh(e.stunden)}</b></button>`;
   const block = x => { const e = x.e, h = y(x.b) - y(x.a), fest = !!gesperrt(p.id, e.datum, e), ka = e.data.projekt ? kaName(e.data.kostenart) : ''; return `<button type="button" class="kblock ${fest ? 'fest' : ''} ${h < 34 ? 'klein' : ''}" style="--f:${farbe(e.data.projekt)};top:${y(x.a)}px;height:${Math.max(14, h)}px;left:${x.spur / x.n * 100}%;width:${100 / x.n}%" data-a="eintrag" data-id="${esc(e.id)}" title="${esc([e.data.von + '–' + e.data.bis, eText(e), ka, e.data.text].filter(Boolean).join(', '))}"><b>${esc(eText(e))}</b>${ka ? `<span>${esc(ka)}</span>` : ''}${e.data.text ? `<span>${esc(e.data.text)}</span>` : ''}<small>${esc(e.data.von + '–' + e.data.bis)}</small>${fest ? '' : '<i class="kgriff"></i>'}</button>`; };
   const hin = tage.flatMap(d => R.hinweise(z.E, z.von(p.id), d).map(h => [d, h])).filter((x, i, al) => al.findIndex(q => q[1] === x[1]) === i || !/Woche/.test(x[1]));
   let std = ''; for (let h = a; h < b; h++) std += `<span style="top:${(h - a) * PXH}px">${String(h).padStart(2, '0')}</span>`;
   return `<div class="page breit">${wochenKopf(p, mo)}
-    <div class="kalw" style="--h:${PXH}px"><div class="kreihe kkopf"><div></div>${tage.map(kopf).join('')}</div>
+    <div class="kalw" style="--h:${PXH}px"><div class="kreihe kkopf"><div></div>${tage.map((d, i) => tagKopf(p, d, i)).join('')}</div>
       <div class="kreihe koben"><div class="kleer">ohne Uhrzeit</div>${tage.map(d => `<div class="kzelle ${kl(d)}">${l.filter(e => e.datum === d && !mitZeit(e)).map(chip).join('')}</div>`).join('')}</div>
-      <div class="kreihe kstunden" data-ab="${a}" data-bis="${b}"><div class="kzeit" style="height:${(b - a) * PXH}px">${std}</div>${tage.map(d => `<div class="ktag ${kl(d)}" data-d="${d}">${spuren(t.filter(e => e.datum === d)).map(block).join('')}${d === R.heute() && jm > a * 60 && jm < b * 60 ? `<i class="kjetzt" style="top:${y(jm)}px"></i>` : ''}</div>`).join('')}</div></div>
+      <div class="kreihe kstunden" data-ab="${a}" data-bis="${b}"><div class="kzeit" style="height:${(b - a) * PXH}px">${std}</div>${tage.map(d => `<div class="ktag ${kl(d)}" data-d="${d}">${spuren(t.filter(e => e.datum === d)).map(block).join('')}${la && ld === d ? `<div class="klaeuft" style="top:${y(la.a)}px;height:${la.h}px"><b>${esc(uhrName(lf))}</b><small>${hmVon(lf.start)}–jetzt</small></div>` : ''}${d === R.heute() && jm > a * 60 && jm < b * 60 ? `<i class="kjetzt" style="top:${y(jm)}px"></i>` : ''}</div>`).join('')}</div></div>
     ${hin.length ? `<ul class="hinweise">${hin.map(([d, h]) => `<li>${TAG[R.wtag(d)]} ${fdk(d)} ${esc(h)}</li>`).join('')}</ul>` : ''}
-    <p class="small muted">Mit der Maus eine Zeit aufziehen. Einträge lassen sich verschieben und am unteren Rand verlängern.</p></div>`;
+    <p class="small muted">Mit der Maus eine Zeit aufziehen. Einträge lassen sich verschieben und am unteren Rand verlängern.</p>${letzterTagKnopf(p)}${verteilung(l)}</div>`;
 };
-AKTION.zuTag = el => { S.datum = el.dataset.d; S.view = 'kalender'; zeichne(); };
+AKTION.zuTag = el => { S.datum = el.dataset.d; if (S.view !== 'tag') S.view = 'kalender'; zeichne(); };
 
 /* ---------- Ziehen mit Maus oder Stift. Finger: antippen, damit Scrollen frei bleibt ---------- */
 function minutenBei(sp, y) { const r = sp.parentElement, f_ = fang(), ab = +r.dataset.ab * 60, bis = +r.dataset.bis * 60; return Math.min(bis, Math.max(ab, Math.floor((ab + (y - sp.getBoundingClientRect().top) / PXH * 60) / f_) * f_)); }
