@@ -29,6 +29,7 @@ SENDEN.einrichten = form => {
 
 /* ---------- Ereignisse ---------- */
 AKTION.zeige = el => { S.view = el.dataset.v; zeichne(); $('#main').scrollTop = 0; };
+AKTION.bereich = el => { const g = NAV.find(x => x[0] === el.dataset.b); S.view = S.zuletzt[g[0]] || g[2][0][0]; zeichne(); $('#main').scrollTop = 0; };
 AKTION.zu = dlgZu;
 AKTION.abgleich = async () => { await D.neuAnmelden(); zeichne(); melde(D.modus === 'lokal' ? 'Daten liegen nur auf diesem Gerät' : D.netz ? 'Abgeglichen' : 'Keine Verbindung'); };
 AKTION.neuLaden = () => location.reload();
@@ -45,7 +46,7 @@ document.addEventListener('keydown', ev => {
 
 D.beiStatus = statusZeigen; D.beiFehler = melde;
 /* Änderungen aus der Cloud: nicht neu zeichnen, während jemand tippt */
-D.beiAenderung = () => { Z = null; verknuepfungenNachfuehren(); const a = document.activeElement; if ($('#dlg').open || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#main'))) return; zeichne(); };
+D.beiAenderung = () => { Z = null; verknuepfungenNachfuehren(); const a = document.activeElement; if (zieh || $('#dlg').open || (a && /^(INPUT|TEXTAREA|SELECT)$/.test(a.tagName) && a.closest('#main'))) return; zeichne(); };
 (async () => {
   $('#main').innerHTML = '<div class="page muted">Wird geladen</div>';
   try { await D.start(); verknuepfungenNachfuehren(); zeichne(); }

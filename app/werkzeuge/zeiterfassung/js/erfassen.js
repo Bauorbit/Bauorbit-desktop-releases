@@ -1,50 +1,21 @@
-/* Zeiterfassung – Erfassen: Tag, Woche, Monat, Jahr, Absenzen, Stoppuhr */
+/* Zeiterfassung – Erfassen: Schnelleingabe, Formular, Wochenblatt, Monat, Jahr, Absenzen, Stoppuhr */
 'use strict';
 
-/* ========== Tag ========== */
-/* Tagesmassstab: die erfassten Blöcke auf einer Stundenskala mit Viertelteilung, Marke = Soll */
-function massstab(l, soll) {
-  const tot = l.reduce((s, e) => s + Number(e.stunden), 0), max = Math.max(Math.ceil(soll), Math.ceil(tot), 8) + 1, B = 1000, x = h => h / max * B; let p = 0, o = '';
-  for (let q = 0; q <= max * 4; q++) { const voll = q % 4 === 0; o += `<line x1="${x(q / 4)}" x2="${x(q / 4)}" y1="${voll ? 46 : 51}" y2="57" class="${voll ? 'v' : ''}"/>`; }
-  const bl = l.map(e => { const b = x(Number(e.stunden)), r = `<a data-a="eintrag" data-id="${esc(e.id)}" tabindex="-1"><rect x="${p + 1}" y="6" width="${Math.max(1, b - 2)}" height="36" rx="2" fill="${e.art === 'absenz' ? 'url(#schraff)' : farbe(e.data.projekt)}"><title>${esc(eText(e))}, ${fh(e.stunden)} Std.</title></rect></a>`; p += b; return r; }).join('');
-  let zahlen = ''; for (let i = 0; i <= max; i++) zahlen += `<span style="left:${i / max * 100}%">${i}</span>`;
-  return `<div class="massstab" role="img" aria-label="${fh(tot)} von ${fh(soll)} Stunden erfasst"><svg viewBox="0 0 ${B} 58" preserveAspectRatio="none"><defs><pattern id="schraff" width="7" height="7" patternUnits="userSpaceOnUse" patternTransform="rotate(45)"><rect width="7" height="7" fill="#e9e3d8"/><line x1="0" y1="0" x2="0" y2="7" stroke="#9a958b" stroke-width="3"/></pattern></defs>${o}${bl}${soll ? `<line x1="${x(soll)}" x2="${x(soll)}" y1="0" y2="57" class="soll"/>` : ''}</svg><div class="zahlen">${zahlen}</div></div>`;
-}
 const datumNav = (a, titel, jetzt) => `<div class="datumnav"><button class="btn" type="button" data-a="${a}" data-n="-1" aria-label="Zurück">‹</button><h1>${titel}</h1><button class="btn" type="button" data-a="${a}" data-n="1" aria-label="Weiter">›</button>${jetzt ? `<button class="btn ghost" type="button" data-a="${a}" data-n="0">${jetzt}</button>` : ''}</div>`;
 const sperreText = (pid, d) => { const t = gesperrt(pid, d); return t ? `<div class="note warn">${esc(t)}.${D.verwaltung ? ' Unter Team wieder öffnen.' : ' Zum Ändern Verwaltung fragen oder unter Monat zurückziehen.'}</div>` : ''; };
 
-ANSICHT.tag = () => {
-  const p = person(), z = zett(), d = S.datum, l = z.von(p.id).filter(e => e.datum === d), s = summe(p, d, d), t = R.tagSoll(z.E, p, d), fr = R.frei(z.E, d), rest = R.r2(s.soll + s.vorhol - s.arbeit - s.absenz - s.kompensation);
-  const hin = R.hinweise(z.E, z.von(p.id), d), zu = gesperrt(p.id, d), fe = ferien(p, +d.slice(0, 4)), sa = saldo(p, gestern());
-  return `<div class="page tagseite">
-    <div class="row between">${datumNav('tagWeiter', fdl(d), d === R.heute() ? '' : 'Heute')}<input type="date" class="datumwahl" data-c="datum" value="${d}" aria-label="Datum wählen"></div>
-    <p class="lead">${fr ? esc(fr.name) + (fr.anteil < 1 ? ' (halber Tag frei). ' : '. ') : ''}${t.soll || s.verbucht ? `${fh(s.verbucht)} Std. erfasst, Soll ${fh(s.soll + s.vorhol)} Std.${rest > 0 ? ` Es fehlen ${fh(rest)}.` : ''}` : 'Kein Arbeitstag.'}</p>
-    ${massstab(l.filter(e => e.art !== 'korrektur'), s.soll + s.vorhol)}
-    ${sperreText(p.id, d)}
-    ${zu ? '' : `<form class="schnell" data-s="schnell"><input type="text" id="schnell" data-k="schnell" data-i="schnell" autocomplete="off" placeholder="z. B. 3.5 691 Ausschreibung Fenster" aria-label="Schnelleingabe" aria-describedby="schnell-info"><button class="btn primary" type="submit">Eintragen</button><button class="btn" type="button" data-a="neuEintrag">Formular</button></form>
-    <p class="small muted" id="schnell-info">Stunden oder 8-11:30, Projektnummer oder Name, dann was du gemacht hast. Auch «gestern» oder «krank» geht.</p>`}
-    <div class="tagraster"><div>
-      ${l.length ? `<table class="t eintraege"><thead><tr><th>Projekt</th><th>Arbeit</th><th class="nurbreit">Zeit</th><th class="r">Std.</th><th></th></tr></thead><tbody>${l.map(e => zeileEintrag(e)).join('')}
-        <tr class="sum"><td colspan="2">Total</td><td class="nurbreit"></td><td class="r">${fh(s.verbucht)}</td><td></td></tr></tbody></table>` : `<div class="empty">Noch nichts erfasst.${zu ? '' : ' Oben eintippen, Stoppuhr starten oder rechts eine häufige Arbeit wählen.'}</div>`}
-      ${hin.length ? `<ul class="hinweise">${hin.map(h => `<li>${esc(h)}</li>`).join('')}</ul>` : ''}
-    </div><aside>
-      ${zu ? '' : haeufig(p, rest)}
-      <section><h2>Konten</h2><dl class="konto"><dt>Überstunden per ${fdk(gestern())}</dt><dd class="${vz(sa)}">${fvz(sa)}</dd><dt>Ferien übrig ${d.slice(0, 4)}</dt><dd class="${vz(fe.rest)}">${fe.tagStd ? fh(fe.rest / fe.tagStd) + ' Tage' : fh(fe.rest) + ' Std.'}</dd></dl></section>
-    </aside></div></div>`;
-};
-function zeileEintrag(e, mitDatum) {
-  const D_ = e.data, zu = gesperrt(e.person_id, e.datum, e), m = [e.art === 'arbeit' && D_.projekt && D_.kostenart ? kaName(D_.kostenart) : '', D_.phase ? 'Phase ' + D_.phase : ''].filter(Boolean).join(', ');
-  return `<tr>${mitDatum ? `<td>${fdk(e.datum)}</td>` : ''}<td><button type="button" class="link" data-a="eintrag" data-id="${esc(e.id)}"><i class="punkt" style="background:${e.art === 'absenz' ? '#9a958b' : farbe(D_.projekt)}"></i>${esc(eText(e))}</button>${m ? `<div class="small muted">${esc(m)}</div>` : ''}</td>
-    <td>${esc(D_.text || '')}${D_.angeordnet ? ' <span class="chip warn">angeordnet</span>' : ''}${e.abrechnung_id ? ' <span class="chip ok">abgerechnet</span>' : e.art === 'arbeit' && D_.projekt && !D_.verrechenbar ? ' <span class="chip grau">nicht verrechenbar</span>' : ''}</td>
-    <td class="nurbreit nowrap">${D_.von ? esc(D_.von + '–' + D_.bis) : ''}</td><td class="r">${fh(e.stunden)}</td><td class="r nowrap">${zu ? `<span class="small muted" title="${esc(zu)}">gesperrt</span>` : `<button type="button" class="btn sm ghost" data-a="loeschEintrag" data-id="${esc(e.id)}" aria-label="Eintrag löschen">Löschen</button>`}</td></tr>`;
+/* Häufigste Arbeiten der letzten 45 Tage, im Formular mit einem Klick wählbar */
+function haeufig(p) {
+  const z = zett(), ab = R.plus(R.heute(), -45), g = {}; z.von(p.id).forEach(e => { if (e.art !== 'arbeit' || e.datum < ab) return; if (e.data.projekt && (!z.projekte.has(e.data.projekt) || z.projekte.get(e.data.projekt).data.status === 'abgeschlossen')) return; const k = zKey(e); g[k] = (g[k] || 0) + 1; });
+  const l = Object.keys(g).sort((a, b) => g[b] - g[a]).slice(0, 6); if (!l.length) return '';
+  return `<div class="haeufig">${l.map(q => { const [pr, ka, ph] = q.split('|'), m = [pr && ka ? kaName(ka) : '', ph ? 'Phase ' + ph : ''].filter(Boolean).join(', '); return `<button type="button" data-a="vorlage" data-q="${esc(q)}"><i class="punkt" style="background:${farbe(pr)}"></i><span>${esc(pr ? projName(pr) : kaName(ka))}${m ? `<small>${esc(m)}</small>` : ''}</span></button>`; }).join('')}</div>`;
 }
-function haeufig(p, rest) {
-  const z = zett(), ab = R.plus(S.datum, -45), g = {}; z.von(p.id).forEach(e => { if (e.art !== 'arbeit' || e.datum < ab || e.datum > S.datum) return; if (e.data.projekt && (!z.projekte.has(e.data.projekt) || z.projekte.get(e.data.projekt).data.status === 'abgeschlossen')) return; const k = [e.data.projekt, e.data.kostenart, e.data.phase].join('|'); (g[k] = g[k] || { n: 0, e }).n++; g[k].e = e; });
-  const l = Object.values(g).sort((a, b) => b.n - a.n).slice(0, 6); if (!l.length) return '';
-  return `<section><h2>Häufig</h2><div class="haeufig">${l.map(({ e }) => `<button type="button" data-a="vorlage" data-id="${esc(e.id)}" data-h="${rest > 0 ? rest : ''}"><i class="punkt" style="background:${farbe(e.data.projekt)}"></i><span>${esc(e.data.projekt ? projName(e.data.projekt) : kaName(e.data.kostenart))}${e.data.projekt && e.data.kostenart ? `<small>${esc(kaName(e.data.kostenart))}</small>` : ''}</span></button>`).join('')}</div></section>`;
+/* Budget des gewählten Projekts; nur die Verwaltung kennt Budget und alle Stunden */
+function budgetZeigen() {
+  const x = $('#budget-info'), id = feld('projekt'), b = D.verwaltung && id ? Number((zett().finanz.get('finanz:' + id) || { data: {} }).data.budgetStd) || 0 : 0; if (!x) return; if (!b) { x.innerHTML = ''; return; }
+  const h = zett().eintraege.reduce((s, e) => s + (e.art === 'arbeit' && e.data.projekt === id ? Number(e.stunden) : 0), 0);
+  x.innerHTML = `<div class="budget"><div class="bar"><i class="${h > b ? 'over' : ''}" style="width:${Math.min(100, h / b * 100)}%"></i></div><span class="small">${fh(h)} von ${fh(b)} Std. Budget gebucht</span></div>`;
 }
-AKTION.tagWeiter = el => { const n = +el.dataset.n; S.datum = n ? R.plus(S.datum, n) : R.heute(); zeichne(); };
-AKTION.zuTag = el => { S.datum = el.dataset.d; S.view = 'tag'; zeichne(); $('#main').scrollTop = 0; };
 
 /* ---------- Schnelleingabe ---------- */
 function schnellLesen(t) {
@@ -53,7 +24,7 @@ function schnellLesen(t) {
   return r;
 }
 function schnellInfo(el) {
-  const i = $('#schnell-info'); if (!el.value.trim()) { i.textContent = 'Stunden oder 8-11:30, Projektnummer oder Name, dann was du gemacht hast. Auch «gestern» oder «krank» geht.'; return; }
+  const i = $('#schnell-info'); if (!el.value.trim()) { i.textContent = ''; return; }
   const r = schnellLesen(el.value);
   i.innerHTML = `<b>${fdk(r.datum)}</b>, ${r.stunden ? `<b>${fh(r.art === 'absenz' ? r.stunden : R.runde(r.stunden, zett().E.raster, zett().E.runden))} Std.</b>` : '<span class="neg">Stunden fehlen</span>'}, ${r.art === 'absenz' ? esc(absName(r.absenzart)) : r.projekt ? esc(projName(r.projekt)) : r.kostenart ? esc(kaName(r.kostenart)) + ' ohne Projekt' : '<span class="neg">Projekt nicht erkannt</span>'}${r.kostenart && r.projekt ? ', ' + esc(kaName(r.kostenart)) : ''}${r.phase ? ', Phase ' + esc(r.phase) : ''}${r.angeordnet ? ', angeordnet' : ''}${r.text ? `: ${esc(r.text)}` : ''}`;
 }
@@ -72,24 +43,25 @@ function eintragDialog(e, o, fehler) {
   if (e && e.art !== 'arbeit') return absenzEintragDialog(e);
   const zu = e ? gesperrt(e.person_id, e.datum, e) : '', vb = e ? !!v.verrechenbar : v.verrechenbar != null ? v.verrechenbar : verrechenbarStandard(z.projekte.get(v.projekt), z.kostenarten.get(v.kostenart));
   dialog(e ? 'Eintrag bearbeiten' : 'Neuer Eintrag', `${fehler || zu ? `<div class="note warn">${esc(fehler || zu)}</div>` : ''}<fieldset ${zu ? 'disabled' : ''}>
-    ${f('Projekt', `<select name="projekt" data-c="dlgProjekt" ${v.projekt ? '' : 'autofocus'}>${optProjekte(v.projekt)}</select>`)}
+    ${e || v.projekt || v.kostenart ? '' : haeufig(p)}
+    ${f('Projekt', `<select name="projekt" data-c="dlgProjekt" ${v.projekt ? '' : 'autofocus'}>${optProjekte(v.projekt)}</select>`)}<div id="budget-info"></div>
     <div class="fields">${f('Kostenart', `<select name="kostenart" data-c="dlgProjekt">${optMap(z.kostenarten, v.kostenart, 'Keine')}</select>`)}${f('Phase SIA', `<select name="phase">${opt('', 'Keine', v.phase)}${Object.entries(PHASEN).map(([k, t]) => opt(k, k + ' ' + t, v.phase)).join('')}</select>`)}</div>
     ${f('Ausgeführte Arbeit', `<textarea name="text" rows="2">${esc(v.text || '')}</textarea>`)}
     <div class="fields">${f('Datum', inpD('datum', v.datum, 'required'))}
-      ${f('Stunden', `<span class="schritt"><button type="button" class="btn" data-a="stdSchritt" data-n="-1" aria-label="Weniger">−</button>${inp('stunden', v.stunden ? fh(v.stunden) : '', `inputmode="decimal" autocomplete="off" ${v.projekt ? 'autofocus' : ''}`)}<button type="button" class="btn" data-a="stdSchritt" data-n="1" aria-label="Mehr">+</button></span>`)}
+      ${f('Stunden', `<span class="schritt"><button type="button" class="btn" data-a="stdSchritt" data-n="-1" aria-label="Weniger">−</button>${inp('stunden', v.stunden ? fh(v.stunden) : '', `inputmode="decimal" autocomplete="off" data-c="dlgStd" ${v.projekt ? 'autofocus' : ''}`)}<button type="button" class="btn" data-a="stdSchritt" data-n="1" aria-label="Mehr">+</button></span>`)}
       ${f('Beginn', `<input type="time" name="von" value="${esc(v.von || '')}" data-c="dlgZeit">`)}${f('Ende', `<input type="time" name="bis" value="${esc(v.bis || '')}" data-c="dlgZeit">`)}</div>
     <div class="row">${haken('verrechenbar', 'Verrechenbar', vb)}${haken('angeordnet', 'Angeordnete Überstunden', v.angeordnet)}</div>
     <details ${v.qualifikation !== p.data.qualifikation || v.kostenstelle !== p.data.kostenstelle ? 'open' : ''}><summary>Qualifikation und Kostenstelle</summary><div class="fields">${f('Qualifikation', `<select name="qualifikation">${optMap(z.quali, v.qualifikation, 'Keine')}</select>`)}${f('Leistende Kostenstelle', `<select name="kostenstelle" data-c="dlgProjekt">${optMap(z.kostenstellen, v.kostenstelle, 'Keine')}</select>`)}</div></details>
     <div id="ks-hinweis"></div></fieldset>`,
-    { ok: zu ? '' : e ? 'Speichern' : 'Eintragen', links: zu || !e ? '' : `<button type="button" class="btn ghost" data-a="kopieren" data-id="${esc(e.id)}">Auf heute kopieren</button>` }, () => {
+    { ok: zu ? '' : e ? 'Speichern' : 'Eintragen', links: zu || !e ? '' : `<button type="button" class="btn ghost" data-a="kopieren" data-id="${esc(e.id)}">Auf heute kopieren</button><button type="button" class="btn ghost" data-a="loeschEintrag" data-id="${esc(e.id)}">Löschen</button>` }, () => {
       const h = R.stundenText(feld('stunden')) || R.dauer(feld('von'), feld('bis'));
       const n = neuerEintrag(p, { datum: feld('datum'), stunden: h || 0, projekt: feld('projekt'), kostenart: feld('kostenart'), phase: feld('phase'), text: feld('text').trim(), von: feld('von'), bis: feld('bis'), angeordnet: feld('angeordnet'), verrechenbar: feld('verrechenbar') });
       n.data.qualifikation = feld('qualifikation'); n.data.kostenstelle = feld('kostenstelle');
       const x = e ? Object.assign({}, e, { datum: n.datum, stunden: n.stunden, data: Object.assign({}, e.data, n.data, { neu: e.data.neu }) }) : n, fehl = eintragFehler(x) || (e ? gesperrt(e.person_id, e.datum, e) : '');
       if (fehl) { melde(fehl); return false; }
-      D.schreib('eintraege', x); if (S.view === 'tag') S.datum = x.datum; nachAenderung(); melde(`${fh(x.stunden)} Std. ${e ? 'gespeichert' : 'eingetragen'}`); return true;
+      D.schreib('eintraege', x); if (S.view === 'kalender') S.datum = x.datum; nachAenderung(); melde(`${fh(x.stunden)} Std. ${e ? 'gespeichert' : 'eingetragen'}`); return true;
     });
-  ksHinweis();
+  ksHinweis(); budgetZeigen();
 }
 /* Hinweis: leistende Kostenstelle ≠ Kostenstelle des Projekts → interne Verrechnung */
 function ksHinweis() {
@@ -99,13 +71,17 @@ function ksHinweis() {
 const WECHSEL = {
   person: el => { S.person = el.value; S.extraZeilen = {}; zeichne(); },
   datum: el => { if (el.value) { S.datum = el.value; zeichne(); } },
-  dlgProjekt: el => { if (el.name !== 'kostenstelle') { const z = zett(), k = $('#dlg-form').elements.verrechenbar; if (k) k.checked = verrechenbarStandard(z.projekte.get(feld('projekt')), z.kostenarten.get(feld('kostenart'))); } ksHinweis(); },
-  dlgZeit: () => { const h = R.dauer(feld('von'), feld('bis')); if (h) $('#dlg-form').elements.stunden.value = fh(R.runde(h, zett().E.raster, zett().E.runden)); }
+  dlgProjekt: el => { if (el.name !== 'kostenstelle') { const z = zett(), k = $('#dlg-form').elements.verrechenbar; if (k) k.checked = verrechenbarStandard(z.projekte.get(feld('projekt')), z.kostenarten.get(feld('kostenart'))); } ksHinweis(); budgetZeigen(); },
+  dlgStd: el => { const h = R.stundenText(el.value), x = $('#dlg-form').elements; if (h && x.von) x.bis.value = endeVon(x.von.value, h); }, // Ende folgt den Stunden
+  dlgZeit: () => { const x = $('#dlg-form').elements; if (x.von.value && !x.bis.value) x.bis.value = endeVon(x.von.value, R.stundenText(x.stunden.value)); const h = R.dauer(feld('von'), feld('bis')); if (h) $('#dlg-form').elements.stunden.value = fh(R.runde(h, zett().E.raster, zett().E.runden)); }
 };
-AKTION.stdSchritt = el => { const i = $('#dlg-form').elements.stunden, r = Number(zett().E.raster) || 0.25, h = Math.max(0, R.runde((R.stundenText(i.value) || 0) + r * el.dataset.n, r)); i.value = fh(h); ['von', 'bis'].forEach(n => { const x = $('#dlg-form').elements[n]; if (x) x.value = ''; }); };
-AKTION.neuEintrag = () => { const r = $('#schnell') && $('#schnell').value.trim() ? schnellLesen($('#schnell').value) : {}; eintragDialog(null, r.art === 'absenz' ? {} : r); };
+AKTION.stdSchritt = el => { const i = $('#dlg-form').elements.stunden, r = Number(zett().E.raster) || 0.25, h = Math.max(0, R.runde((R.stundenText(i.value) || 0) + r * el.dataset.n, r)); i.value = fh(h); WECHSEL.dlgStd(i); };
+AKTION.neuEintrag = () => {
+  const el = $('#schnell'); if (el && el.value.trim()) return SENDEN.schnell();
+  const b = zett().von(S.person).filter(e => e.datum === S.datum && e.art === 'arbeit' && e.data.bis > e.data.von).map(e => e.data.bis).sort().pop(); eintragDialog(null, { von: b || '08:00' }); // schliesst an den letzten Eintrag an
+};
 AKTION.eintrag = el => { const e = D.t.eintraege[el.dataset.id]; if (e) eintragDialog(e); };
-AKTION.vorlage = el => { const e = D.t.eintraege[el.dataset.id]; eintragDialog(null, { projekt: e.data.projekt, kostenart: e.data.kostenart, phase: e.data.phase, stunden: el.dataset.h ? R.runde(+el.dataset.h, zett().E.raster) : '' }); };
+AKTION.vorlage = el => { const x = $('#dlg-form').elements; [x.projekt.value, x.kostenart.value, x.phase.value] = el.dataset.q.split('|'); WECHSEL.dlgProjekt(x.projekt); (x.stunden.value ? x.text : x.stunden).focus(); };
 AKTION.kopieren = el => { const e = D.t.eintraege[el.dataset.id], n = Object.assign({}, e, { id: D.id(), datum: R.heute(), abrechnung_id: null, data: Object.assign({}, e.data, { von: '', bis: '', neu: new Date().toISOString() }) }), t = eintragFehler(n); if (t) return melde(t); D.schreib('eintraege', n); dlgZu(); nachAenderung(); melde('Auf heute kopiert'); };
 AKTION.loeschEintrag = el => { const e = D.t.eintraege[el.dataset.id], t = gesperrt(e.person_id, e.datum, e); if (t) return melde(t); frage(`${eText(e)}, ${fh(e.stunden)} Std. vom ${fd(e.datum)} löschen?`, 'Löschen', () => { D.loesche('eintraege', e); nachAenderung(); }); };
 function absenzEintragDialog(e) {
@@ -138,25 +114,26 @@ AKTION.timerStop = () => {
 };
 AKTION.timerWeg = () => { localStorage.removeItem(tKey()); $('#timer').innerHTML = ''; timerZeichnen(); dlgZu(); };
 
-/* ========== Woche ========== */
+/* ========== Wochenblatt ========== */
 const zKey = e => [e.data.projekt || '', e.data.kostenart || '', e.data.phase || ''].join('|');
 ANSICHT.woche = () => {
-  const p = person(), z = zett(), mo = R.montag(S.datum), tage = R.tageVon(mo, R.plus(mo, 6)), k = R.kw(mo), l = z.von(p.id).filter(e => e.datum >= mo && e.datum <= tage[6] && e.art !== 'korrektur');
+  const p = person(), z = zett(), mo = R.montag(S.datum), tage = R.tageVon(mo, R.plus(mo, 6)), l = z.von(p.id).filter(e => e.datum >= mo && e.datum <= tage[6] && e.art !== 'korrektur');
   const keys = []; l.filter(e => e.art === 'arbeit').forEach(e => { const q = zKey(e); if (!keys.includes(q)) keys.push(q); }); (S.extraZeilen[mo] || []).forEach(q => { if (!keys.includes(q)) keys.push(q); });
+  // Zeilen der Vorwoche stehen schon da, ohne abgeschlossene Projekte
+  if (tage.some(d => !gesperrt(p.id, d))) z.von(p.id).forEach(e => { if (e.art !== 'arbeit' || e.datum < R.plus(mo, -7) || e.datum >= mo) return; const q = zKey(e), pr = z.projekte.get(e.data.projekt); if (!keys.includes(q) && (!e.data.projekt || (pr && pr.data.status !== 'abgeschlossen'))) keys.push(q); });
   const abs = []; l.filter(e => e.art === 'absenz').forEach(e => { if (!abs.includes(e.data.absenzart)) abs.push(e.data.absenzart); });
   const s = tage.map(d => summe(p, d, d)), g = summe(p, mo, tage[6]), a = S.aktZelle && S.aktZelle.mo === mo ? S.aktZelle : null, vor = z.von(p.id).some(e => e.art === 'arbeit' && e.datum >= R.plus(mo, -7) && e.datum < mo);
   const zelle = (q, d) => { const x = l.filter(e => e.art === 'arbeit' && e.datum === d && zKey(e) === q), h = x.reduce((n, e) => n + Number(e.stunden), 0), zu = gesperrt(p.id, d, x.find(e => e.abrechnung_id)); const id = q + '@' + d;
-    return `<td class="zelle ${R.wtag(d) > 4 || R.frei(z.E, d) ? 'frei' : ''} ${x.some(e => e.data.text) ? 'mitText' : ''}">${x.length > 1 ? `<button type="button" data-a="zuTag" data-d="${d}" title="${x.length} Einträge, im Tag bearbeiten">${fh(h)}</button>` : `<input type="text" inputmode="decimal" autocomplete="off" data-c="zelle" data-fo="zelle" data-q="${esc(q)}" data-d="${d}" data-k="${esc(id)}" value="${h ? fh(h) : ''}" ${zu ? `disabled title="${esc(zu)}"` : ''} aria-label="${esc(zeilenName(q))}, ${fdk(d)}">`}</td>`; };
+    return `<td class="zelle ${R.wtag(d) > 4 || R.frei(z.E, d) ? 'frei' : ''} ${x.some(e => e.data.text) ? 'mitText' : ''}">${x.length > 1 ? `<button type="button" data-a="zuTag" data-d="${d}" title="${x.length} Einträge, im Kalender bearbeiten">${fh(h)}</button>` : `<input type="text" inputmode="decimal" autocomplete="off" data-c="zelle" data-fo="zelle" data-q="${esc(q)}" data-d="${d}" data-k="${esc(id)}" value="${h ? fh(h) : ''}" ${zu ? `disabled title="${esc(zu)}"` : ''} aria-label="${esc(zeilenName(q))}, ${fdk(d)}">`}</td>`; };
   const sz = (t, fn, gv, kl) => `<tr class="${kl || ''}"><td>${t}</td>${s.map(x => `<td class="r">${fn(x)}</td>`).join('')}<td class="r">${gv}</td></tr>`;
-  return `<div class="page"><div class="row between">${datumNav('wocheWeiter', `Woche ${k.kw}`, R.montag(R.heute()) === mo ? '' : 'Diese Woche')}<span class="muted">${fd(mo)} bis ${fd(tage[6])}</span></div>
-    ${sperreText(p.id, mo)}
+  return `<div class="page breit">${wochenKopf(p, mo)}
     <div class="scroll" data-scroll="woche"><table class="t raster woche"><thead><tr><th>Projekt, Kostenart</th>${tage.map((d, i) => `<th class="r ${d === R.heute() ? 'heute' : ''}"><button type="button" class="link" data-a="zuTag" data-d="${d}">${TAG[i]} ${fdk(d)}</button></th>`).join('')}<th class="r">Total</th></tr></thead><tbody>
     ${keys.map(q => `<tr><td><i class="punkt" style="background:${farbe(q.split('|')[0])}"></i>${esc(zeilenName(q))}</td>${tage.map(d => zelle(q, d)).join('')}<td class="r">${fh(l.filter(e => e.art === 'arbeit' && zKey(e) === q).reduce((n, e) => n + Number(e.stunden), 0), 1)}</td></tr>`).join('')}
     ${abs.map(i => `<tr class="abs"><td>${esc(absName(i))}</td>${tage.map(d => `<td class="r">${fh(l.filter(e => e.art === 'absenz' && e.datum === d && e.data.absenzart === i).reduce((n, e) => n + Number(e.stunden), 0), 1)}</td>`).join('')}<td class="r">${fh(l.filter(e => e.data.absenzart === i).reduce((n, e) => n + Number(e.stunden), 0))}</td></tr>`).join('')}
     ${!keys.length && !abs.length ? `<tr><td colspan="9" class="muted">Noch keine Zeilen in dieser Woche.</td></tr>` : ''}
     </tbody><tfoot>${sz('Verbucht', x => fh(x.verbucht, 1), fh(g.verbucht), 'sum')}${sz('Soll', x => fh(x.soll + x.vorhol, 1), fh(g.soll + g.vorhol))}${sz('Differenz', x => x.soll || x.verbucht ? `<span class="${vz(x.diff)}">${fvz(x.diff)}</span>` : '', `<span class="${vz(g.diff)}">${fvz(g.diff)}</span>`)}</tfoot></table></div>
     ${a ? kommentarZeile(p, a) : ''}
-    <div class="row" style="margin-top:12px"><button type="button" class="btn" data-a="zeileNeu">Zeile hinzufügen</button>${vor ? `<button type="button" class="btn" data-a="vorwoche" data-m="zeilen">Zeilen der Vorwoche</button><button type="button" class="btn" data-a="vorwoche" data-m="stunden">Stunden der Vorwoche übernehmen</button>` : ''}</div>
+    <div class="row" style="margin-top:12px"><button type="button" class="btn" data-a="zeileNeu">Zeile hinzufügen</button>${vor ? `<button type="button" class="btn" data-a="vorwoche">Stunden der Vorwoche übernehmen</button>` : ''}</div>
     <p class="small muted">Stunden direkt eintippen: 3.5, 3:30 oder 45m. Leeren löscht den Eintrag. Das Feld unter der Tabelle nimmt die Beschreibung zur gewählten Zelle auf.</p></div>`;
 };
 const zeilenName = q => { const [p, k, ph] = q.split('|'); return [p ? projName(p) : '', k ? kaName(k) : '', ph ? 'Phase ' + ph : ''].filter(Boolean).join(', ') || 'Ohne Projekt'; };
@@ -169,7 +146,7 @@ WECHSEL.zelle = el => {
   if (h == null || h > 24) { melde('Stunden nicht verstanden. Beispiele: 3.5, 3:30, 45m'); nachAenderung(); return; }
   const [projekt, kostenart, phase] = q.split('|');
   if (e && !h) D.loesche('eintraege', e);
-  else if (e) D.schreib('eintraege', Object.assign({}, e, { stunden: R.runde(h, E.raster, E.runden), data: Object.assign({}, e.data, { von: '', bis: '' }) }));
+  else if (e) D.schreib('eintraege', Object.assign({}, e, { stunden: R.runde(h, E.raster, E.runden), data: Object.assign({}, e.data, { bis: endeVon(e.data.von, R.runde(h, E.raster, E.runden)) }) }));
   else if (h) D.schreib('eintraege', neuerEintrag(p, { datum: d, stunden: h, projekt, kostenart, phase }));
   const x = S.extraZeilen[R.montag(d)] = S.extraZeilen[R.montag(d)] || []; if (!x.includes(q)) x.push(q); // Zeile bleibt stehen, auch wenn leer
   if (h && E.kommentarPflicht && !(e && e.data.text)) melde('Beschreibung der Arbeit unten ergänzen');
@@ -180,9 +157,8 @@ AKTION.zeileNeu = () => dialog('Zeile hinzufügen', `${f('Projekt', `<select nam
   if (!feld('projekt') && !feld('kostenart')) { melde('Projekt oder Kostenart wählen'); return false; }
   const mo = R.montag(S.datum); (S.extraZeilen[mo] = S.extraZeilen[mo] || []).push([feld('projekt'), feld('kostenart'), feld('phase')].join('|')); nachAenderung(); return true;
 });
-AKTION.vorwoche = el => {
+AKTION.vorwoche = () => {
   const z = zett(), p = person(), mo = R.montag(S.datum), l = z.von(p.id).filter(e => e.art === 'arbeit' && e.datum >= R.plus(mo, -7) && e.datum < mo);
-  if (el.dataset.m === 'zeilen') { const x = S.extraZeilen[mo] = S.extraZeilen[mo] || []; l.forEach(e => { if (!x.includes(zKey(e))) x.push(zKey(e)); }); return zeichne(); }
   // nur leere, offene Arbeitstage; ohne Beschreibung und Uhrzeit
   const voll = new Set(z.von(p.id).filter(e => e.datum >= mo && e.datum <= R.plus(mo, 6)).map(e => e.datum)), neu = l.filter(e => { const d = R.plus(e.datum, 7); return !voll.has(d) && !gesperrt(p.id, d) && R.tagSoll(z.E, p, d).soll > 0; }).map(e => neuerEintrag(p, { datum: R.plus(e.datum, 7), stunden: e.stunden, projekt: e.data.projekt, kostenart: e.data.kostenart, phase: e.data.phase, verrechenbar: e.data.verrechenbar }));
   if (!neu.length) return melde('Keine leeren Arbeitstage zum Füllen'); D.schreib('eintraege', neu); nachAenderung(); melde(`${neu.length} Einträge übernommen. Bitte prüfen und beschreiben.`);

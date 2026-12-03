@@ -17,7 +17,7 @@ const chf = x => (Math.round((Number(x) || 0) * 100) / 100).toLocaleString('de-C
 const vz = h => R.r2(h) < 0 ? 'neg' : R.r2(h) > 0 ? 'pos' : '';
 
 /* ---------- Zustand ---------- */
-const S = { view: 'tag', person: null, datum: R.heute(), jahr: +R.heute().slice(0, 4), monat: R.heute().slice(0, 7), extraZeilen: {}, aktZelle: null, filter: {} };
+const S = { view: 'kalender', zuletzt: {}, person: null, datum: R.heute(), jahr: +R.heute().slice(0, 4), monat: R.heute().slice(0, 7), extraZeilen: {}, aktZelle: null, filter: {} };
 const ANSICHT = {}, AKTION = {}; // ANSICHT[name]() → HTML; AKTION[name](element, event)
 
 /* ---------- Verzeichnisse (nach jeder Änderung neu aufgebaut) ---------- */
@@ -89,11 +89,14 @@ function eintragFehler(e) {
 }
 
 /* ---------- Zeichnen ---------- */
+/* Vier Bereiche; mehrere Ansichten eines Bereichs stehen in der zweiten Zeile */
 const NAV = [
-  ['Erfassen', [['tag', 'Tag'], ['woche', 'Woche'], ['monat', 'Monat'], ['jahr', 'Jahr'], ['absenzen', 'Ferien und Absenzen']]],
-  ['Projekte', [['projekte', 'Projekte']]],
-  ['Verwaltung', [['team', 'Team'], ['auswertung', 'Auswertung'], ['abrechnung', 'Abrechnung'], ['buchhaltung', 'Lohn und Buchhaltung'], ['personen', 'Personen'], ['einstellungen', 'Einstellungen']], true]
+  ['zeit', 'Zeit', [['kalender', 'Kalender'], ['woche', 'Blatt'], ['monat', 'Monat'], ['jahr', 'Jahr']]],
+  ['abwesenheit', 'Abwesenheit', [['absenzen', 'Abwesenheit']]],
+  ['projekte', 'Projekte', [['projekte', 'Projekte']]],
+  ['verwaltung', 'Verwaltung', [['team', 'Team'], ['auswertung', 'Auswertung'], ['abrechnung', 'Abrechnung'], ['buchhaltung', 'Lohn und Buchhaltung'], ['personen', 'Personen'], ['einstellungen', 'Einstellungen']]]
 ];
+const bereich = v => NAV.find(g => g[2].some(x => x[0] === v)) || NAV[0];
 function nachAenderung() { Z = null; setTimeout(zeichne, 0); } // erst nach dem Fokuswechsel, sonst springt die Tab-Taste
 function zeichne() {
   Z = null; const z = zett(), m = $('#main'), akt = document.activeElement, k = akt && akt.dataset && akt.dataset.k, top = m.scrollTop, scr = {};
@@ -101,12 +104,14 @@ function zeichne() {
   if (!person() || person().geloescht) S.person = (D.personId && D.t.personen[D.personId] && D.personId) || (D.verwaltung && z.personen[0] && z.personen[0].id) || null;
   const bereit = z.eingerichtet && (S.person || D.verwaltung);
   if (bereit && !S.person && !['personen', 'einstellungen', 'projekte'].includes(S.view)) S.view = 'personen';
-  $('#nav').innerHTML = !bereit ? '' : NAV.filter(g => !g[2] || D.verwaltung).map(g => `<div class="grp">${g[0]}</div>` + g[1].map(([id, t]) => `<button type="button" data-a="zeige" data-v="${id}" class="${S.view === id ? 'on' : ''}" ${S.view === id ? 'aria-current="page"' : ''}>${t}${id === 'team' ? zaehlerTeam() : ''}</button>`).join('')).join('');
+  const ber = bereich(S.view); S.zuletzt[ber[0]] = S.view;
+  $('#nav').innerHTML = !bereit ? '' : NAV.filter(g => g[0] !== 'verwaltung' || D.verwaltung).map(g => `<button type="button" data-a="bereich" data-b="${g[0]}" class="${g === ber ? 'on' : ''}" ${g === ber ? 'aria-current="page"' : ''}>${g[1]}${g[0] === 'verwaltung' ? zaehlerTeam() : ''}</button>`).join('');
+  $('#sub').innerHTML = !bereit || ber[2].length < 2 ? '' : ber[2].map(([id, t]) => `<button type="button" data-a="zeige" data-v="${id}" class="${S.view === id ? 'on' : ''}" ${S.view === id ? 'aria-current="page"' : ''}>${t}${id === 'team' ? zaehlerTeam() : ''}</button>`).join('');
   const pw = $('#person-wahl');
   pw.innerHTML = !bereit || !S.person ? '' : D.verwaltung && z.personen.length > 1
     ? `<select data-c="person" aria-label="Person">${z.personen.map(p => `<option value="${esc(p.id)}" ${p.id === S.person ? 'selected' : ''}>${esc(p.data.name)}</option>`).join('')}</select>`
     : `<span class="name">${esc(person().data.name)}</span>`;
-  m.innerHTML = D.fehlt ? ansichtFehlt() : !z.eingerichtet ? ansichtEinrichten() : !S.person && !D.verwaltung ? `<div class="page"><div class="empty">Dein Konto ist noch nicht in der Zeiterfassung aufgenommen. Die Verwaltung erledigt das unter Personen.</div></div>` : (ANSICHT[S.view] || ANSICHT.tag)();
+  m.innerHTML = D.fehlt ? ansichtFehlt() : !z.eingerichtet ? ansichtEinrichten() : !S.person && !D.verwaltung ? `<div class="page"><div class="empty">Dein Konto ist noch nicht in der Zeiterfassung aufgenommen. Die Verwaltung erledigt das unter Personen.</div></div>` : (ANSICHT[S.view] || ANSICHT.kalender)();
   m.scrollTop = top; m.querySelectorAll('[data-scroll]').forEach(x => { x.scrollLeft = scr[x.dataset.scroll] || 0; });
   if (k) { const n = document.querySelector(`[data-k="${CSS.escape(k)}"]`); if (n) { n.focus({ preventScroll: true }); if (n.select && n.type === 'text') n.select(); } }
   statusZeigen(); if (window.timerZeichnen) timerZeichnen();

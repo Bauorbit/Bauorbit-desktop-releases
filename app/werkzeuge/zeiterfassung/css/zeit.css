@@ -22,6 +22,7 @@ input[type=date], input[type=time] { border: 1px solid var(--line2); background:
 .scroll { overflow-x: auto; max-width: 100%; }
 .schmaltab { max-width: 820px; }
 fieldset { border: 0; padding: 0; margin: 0; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+dialog:not(.breit) .fields:not(.zwei) { grid-template-columns: repeat(2, minmax(0, 1fr)); }
 .fields.zwei { grid-template-columns: 110px 1fr; }
 dialog { max-height: 92vh; overflow: auto; } dialog.breit { width: min(780px, 96vw); } dialog .db { display: flex; flex-direction: column; gap: 12px; } dialog .db p, dialog .db h2 { margin: 0; } dialog .db h2 { margin-top: 8px; } dialog .note { margin: 0; } dialog .db > .btn { align-self: flex-start; }
 dialog textarea { font: inherit; min-height: 54px; } dialog .df { position: sticky; bottom: 0; background: var(--panel); border-top: 1px solid var(--line); padding-top: 12px; margin-top: 12px; }
@@ -29,21 +30,34 @@ summary { cursor: pointer; padding: 4px 0; color: var(--muted); } details[open] 
 label.f[hidden] { display: none; }
 .schritt { display: flex; gap: 4px; } .schritt input { text-align: center; font-weight: 600; font-variant-numeric: tabular-nums; min-width: 0; padding: 7px 4px; } .schritt .btn { padding: 4px 10px; }
 
-/* Tag */
+/* Kopf: vier Bereiche, darunter die Ansichten */
+.app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto minmax(0, 1fr); height: 100dvh; }
+header.top { grid-column: 1; min-height: 54px; gap: 22px; } .top .proj { justify-content: flex-end; }
+#nav { display: flex; align-self: stretch; gap: 4px; } #nav button { border: 0; border-bottom: 2.5px solid transparent; background: none; padding: 0 13px; cursor: pointer; font-size: 15px; color: var(--muted); white-space: nowrap; } #nav button:hover { color: var(--ink); } #nav button.on { color: var(--ink); font-weight: 600; border-bottom-color: var(--accent); }
+#sub { display: flex; gap: 2px; padding: 8px 22px 0; overflow-x: auto; } #sub:empty { display: none; } #sub button { border: 0; background: none; border-radius: 7px; padding: 5px 12px; cursor: pointer; color: var(--muted); white-space: nowrap; } #sub button:hover { color: var(--ink); } #sub button.on { background: var(--panel); color: var(--ink); font-weight: 600; box-shadow: inset 0 0 0 1px var(--line2); }
+.page { padding-top: 16px; }
+
+/* Wochenkopf */
 .datumnav { display: flex; align-items: center; gap: 8px; } .datumnav h1 { margin: 0 4px; font-variant-numeric: tabular-nums; } .datumnav .btn { padding: 4px 11px; }
-.datumwahl { width: auto !important; }
-.tagseite { max-width: 1180px; } .tagseite .lead { margin: 8px 0 14px; }
-.massstab { position: relative; margin-bottom: 26px; }
-.massstab svg { display: block; width: 100%; height: 76px; background: var(--panel); border-bottom: 1.5px solid var(--ink); }
-.massstab line { stroke: var(--faint); stroke-width: 1; vector-effect: non-scaling-stroke; } .massstab line.v { stroke: var(--ink); } .massstab line.soll { stroke: var(--ink); stroke-width: 2.5; }
-.massstab a { cursor: pointer; } .massstab a:hover rect { opacity: .82; }
-.massstab .zahlen span { position: absolute; top: 80px; transform: translateX(-50%); font-size: 11.5px; color: var(--muted); font-variant-numeric: tabular-nums; } .massstab .zahlen span:first-child { transform: none; } .massstab .zahlen span:last-child { transform: translateX(-100%); }
-.schnell { display: flex; gap: 8px; } .schnell input { font-size: 16px; padding: 10px 13px; } #schnell-info { margin: 7px 2px 18px; min-height: 18px; }
-.tagraster { display: grid; grid-template-columns: minmax(0, 1fr) 270px; gap: 34px; align-items: start; }
-.eintraege td { padding: 9px 8px; vertical-align: top; } .eintraege .btn.sm { padding-top: 0; padding-bottom: 0; }
+.saldi { display: flex; gap: 30px; margin: 0; } .saldi dt { font-size: 12px; color: var(--muted); } .saldi dd { margin: 0; font-size: 17px; font-weight: 600; font-variant-numeric: tabular-nums; } .saldi small { font-size: 12.5px; font-weight: 400; color: var(--muted); }
+.schnell { display: flex; gap: 8px; margin-top: 14px; } .schnell input { background: var(--panel); padding: 8px 12px; } #schnell-info { margin: 6px 2px 12px; } #schnell-info:empty { margin: 0 0 14px; }
 .hinweise { margin: 14px 0 0; padding: 10px 12px 10px 28px; background: var(--warn-soft); color: #6b4a00; border-radius: 8px; font-size: 12.5px; }
-.haeufig { display: flex; flex-direction: column; border-top: 1px solid var(--line2); margin-bottom: 24px; } .haeufig button { display: flex; align-items: baseline; border: 0; border-bottom: 1px solid var(--line); background: none; text-align: left; padding: 8px 2px; cursor: pointer; } .haeufig button:hover { background: var(--panel); } .haeufig small { display: block; color: var(--muted); }
-.konto { display: grid; grid-template-columns: 1fr auto; gap: 6px 12px; margin: 0; } .konto dt { color: var(--muted); } .konto dd { margin: 0; font-weight: 600; font-variant-numeric: tabular-nums; text-align: right; }
+.haeufig { display: grid; grid-template-columns: repeat(auto-fill, minmax(200px, 1fr)); gap: 6px; } .haeufig button { display: flex; align-items: baseline; border: 1px solid var(--line2); border-radius: 7px; background: none; text-align: left; padding: 6px 10px; cursor: pointer; font-size: 13px; } .haeufig button:hover { border-color: var(--ink); } .haeufig small { display: block; color: var(--muted); }
+
+/* Wochenkalender */
+.kalw { background: var(--panel); border: 1px solid var(--line2); border-radius: 8px; }
+.kreihe { display: grid; grid-template-columns: 46px repeat(5, minmax(0, 1fr)) repeat(2, minmax(0, .5fr)); }
+.kkopf { position: sticky; top: 0; z-index: 4; background: var(--panel); border-bottom: 1px solid var(--line2); border-radius: 8px 8px 0 0; }
+.kt { border: 0; border-left: 1px solid var(--line); background: none; text-align: left; padding: 7px 9px; cursor: pointer; display: flex; flex-wrap: wrap; align-items: baseline; gap: 0 9px; min-width: 0; font-variant-numeric: tabular-nums; } .kt b { font-weight: 600; } .kt span { color: var(--muted); overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .kt em { font-style: normal; font-size: 12px; } .kt.heute b { color: var(--accent); } .kt:last-child { border-top-right-radius: 7px; } .kt.gewaehlt { box-shadow: inset 0 -2.5px 0 var(--ink); }
+.koben { border-bottom: 1px solid var(--line2); } .kleer { font-size: 10.5px; line-height: 1.2; color: var(--muted); padding: 5px 4px; } .kzelle { border-left: 1px solid var(--line); padding: 3px; min-height: 32px; display: flex; flex-direction: column; gap: 3px; min-width: 0; }
+.kchip, .kblock { border: 0; border-left: 3px solid var(--f); border-radius: 4px; background: color-mix(in srgb, var(--f) 17%, #fff); color: color-mix(in srgb, var(--f) 55%, #000); cursor: pointer; text-align: left; font-size: 12px; line-height: 1.3; overflow: hidden; }
+.kchip { display: flex; gap: 6px; padding: 4px 6px; } .kchip span { flex: 1; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .kchip b { font-weight: 600; font-variant-numeric: tabular-nums; } .kchip.ferien { --f: #2f7d4f !important; background: var(--ok-soft); } .kchip.absenz { --f: #2d6a8f !important; background: var(--info-soft); }
+.kzeit { position: relative; } .kzeit span { position: absolute; right: 7px; transform: translateY(-50%); font-size: 11px; color: var(--muted); font-variant-numeric: tabular-nums; } .kzeit span:first-child { transform: none; }
+.ktag { position: relative; border-left: 1px solid var(--line); background: repeating-linear-gradient(var(--line) 0 1px, transparent 1px var(--h)); cursor: cell; } .ktag.frei, .kzelle.frei, .kt.frei { background-color: var(--panel2); } .ktag.zu { cursor: default; }
+.kblock { position: absolute; padding: 3px 6px 3px 6px; border-top: 1px solid var(--panel); border-bottom: 1px solid var(--panel); border-right: 2px solid var(--panel); display: flex; flex-direction: column; justify-content: flex-start; user-select: none; } .kblock b { font-weight: 600; } .kblock > * { overflow: hidden; text-overflow: ellipsis; flex: none; max-width: 100%; } .kblock span { white-space: nowrap; } .kblock small { font-size: 11px; font-variant-numeric: tabular-nums; } .kblock.klein { padding-top: 0; } .kblock.klein b { white-space: nowrap; } .kblock.fest { cursor: default; } .kblock.zieht { opacity: .35; } .kblock:hover { z-index: 2; background: color-mix(in srgb, var(--f) 26%, #fff); }
+.kgriff { position: absolute; left: 0; right: 0; bottom: 0; height: 7px; cursor: ns-resize; }
+.kneu { position: absolute; left: 2px; right: 2px; z-index: 3; border-radius: 4px; background: var(--ink); color: #fff; font-size: 12px; padding: 2px 6px; overflow: hidden; white-space: nowrap; pointer-events: none; opacity: .88; font-variant-numeric: tabular-nums; }
+.kjetzt { position: absolute; left: 0; right: 0; height: 2px; background: var(--accent); pointer-events: none; z-index: 1; }
 
 /* Raster Woche, Monat, Jahr */
 .raster { background: var(--panel); border: 1px solid var(--line); margin-top: 16px; } .raster th:first-child, .raster td:first-child { position: sticky; left: 0; background: var(--panel); min-width: 210px; max-width: 290px; z-index: 1; border-right: 1px solid var(--line2); }
@@ -64,11 +78,14 @@ label.f[hidden] { display: none; }
 .einrichten { max-width: 620px; }
 
 @media (max-width: 860px) {
-  .app { grid-template-columns: minmax(0, 1fr); grid-template-rows: auto auto 1fr; height: 100dvh; }
-  header.top { flex-wrap: wrap; padding: 8px 12px; gap: 8px 12px; } .brand svg { display: none; } .save-state span { max-width: 130px; overflow: hidden; text-overflow: ellipsis; }
-  nav.side { flex-direction: row; border-right: 0; border-bottom: 1px solid var(--line); padding: 6px; } nav.side .grp { display: none; } nav.side button { width: auto; white-space: nowrap; }
-  .page { padding: 14px 12px 40px; } .tagraster { grid-template-columns: minmax(0, 1fr); gap: 20px; } .nurbreit, .datumwahl { display: none; } h1 { font-size: 18px; }
-  .schnell { flex-wrap: wrap; } .schnell input { flex: 1 0 100%; } .raster th:first-child, .raster td:first-child { min-width: 130px; max-width: 150px; }
+  header.top { flex-wrap: wrap; padding: 8px 12px 0; gap: 8px 12px; } .brand { display: none; } .save-state span { max-width: 130px; overflow: hidden; text-overflow: ellipsis; } .top .proj { justify-content: flex-start; }
+  #nav { order: 9; width: 100%; overflow-x: auto; } #nav button { flex: 1; padding: 8px 6px; font-size: 14px; } #sub { padding: 8px 12px 0; }
+  .page { padding: 12px 12px 40px; } h1 { font-size: 18px; } .saldi { width: 100%; justify-content: space-between; gap: 10px; } .raster th:first-child, .raster td:first-child { min-width: 130px; max-width: 150px; }
   .g2 > section { min-width: 0; }
+}
+/* Handy: Tage oben wählen, darunter nur der gewählte Tag */
+@media (max-width: 700px) {
+  .haeufig button:nth-child(n+4) { display: none; } .schnell input { min-width: 0; } .koben, .kstunden { grid-template-columns: 46px minmax(0, 1fr); } .kkopf { grid-template-columns: repeat(7, minmax(0, 1fr)); } .kkopf > div, .kt em { display: none; } .kt { flex-direction: column; align-items: center; padding: 7px 2px; font-size: 12.5px; } .kt span { max-width: 100%; font-size: 11px; } .kt:nth-child(2) { border-left: 0; }
+  .kzelle:not(.gewaehlt), .ktag:not(.gewaehlt) { display: none; }
 }
 @media (prefers-reduced-motion: reduce) { * { transition: none !important; } }
