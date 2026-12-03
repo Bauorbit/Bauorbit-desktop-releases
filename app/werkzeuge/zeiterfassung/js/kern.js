@@ -5,7 +5,7 @@ const esc = s => String(s == null ? '' : s).replace(/[&<>"']/g, c => ({ '&': '&a
 const MON = ['Januar', 'Februar', 'März', 'April', 'Mai', 'Juni', 'Juli', 'August', 'September', 'Oktober', 'November', 'Dezember'];
 const TAG = ['Mo', 'Di', 'Mi', 'Do', 'Fr', 'Sa', 'So'], TAGL = ['Montag', 'Dienstag', 'Mittwoch', 'Donnerstag', 'Freitag', 'Samstag', 'Sonntag'];
 const PHASEN = { 11: 'Bedürfnisformulierung', 21: 'Vorstudien', 22: 'Auswahlverfahren', 31: 'Vorprojekt', 32: 'Bauprojekt', 33: 'Bewilligungsverfahren', 41: 'Ausschreibung, Vergabe', 51: 'Ausführungsprojekt', 52: 'Ausführung', 53: 'Inbetriebnahme, Abschluss', 61: 'Betrieb', 62: 'Erhaltung' };
-const FARBEN = ['#b4532a', '#2d6a8f', '#2f7d4f', '#8a6d1f', '#6b4a7a', '#50606b', '#a0524f', '#3f7a78'];
+const FARBEN = ['#007aff', '#ff9500', '#af52de', '#00a3b4', '#ff2d55', '#a2845e', '#5856d6', '#e0b000', '#ff6b4a']; // ohne Grün: das steht für Ferien und laufende Uhr
 
 const fd = d => d ? d.slice(8) + '.' + d.slice(5, 7) + '.' + d.slice(0, 4) : '';
 const fdk = d => d.slice(8) + '.' + d.slice(5, 7) + '.';
@@ -42,7 +42,7 @@ const pname = id => (D.t.personen[id] || { data: {} }).data.name || 'Unbekannt';
 const nm = (map, id) => { const x = map.get(id); return x ? [x.data.code || x.data.nr, x.data.name].filter(Boolean).join(' ') : ''; };
 const projName = id => nm(zett().alleProjekte, id), kaName = id => nm(zett().alleKostenarten, id), absName = id => (zett().alleAbsenzarten.get(id) || { data: {} }).data.name || 'Absenz';
 const ksName = id => nm(zett().alleKostenstellen, id), quName = id => (zett().alleQuali.get(id) || { data: {} }).data.name || '';
-const farbe = id => { if (!id) return '#9a958b'; let h = 0; for (const c of id) h = (h * 31 + c.charCodeAt(0)) >>> 0; return FARBEN[h % FARBEN.length]; };
+const farbe = id => { if (!id) return '#8e8e93'; const z = zett(); if (!z.farben) z.farben = new Map([...z.alleProjekte.values()].sort((a, b) => String(a.data.nr || '').localeCompare(String(b.data.nr || ''), 'de', { numeric: true }) || (a.id < b.id ? -1 : 1)).map((x, i) => [x.id, FARBEN[i % FARBEN.length]])); return z.farben.get(id) || '#8e8e93'; }; // der Reihe nach, damit benachbarte Projekte nie gleich aussehen
 const eText = e => e.art === 'absenz' ? absName(e.data.absenzart) : e.art === 'korrektur' ? 'Korrektur ' + (e.data.konto === 'ferien' ? 'Ferien' : 'Überstunden') : e.data.projekt ? projName(e.data.projekt) : (kaName(e.data.kostenart) || 'Ohne Projekt');
 /* Vor dem Stichtag (Übertrag aus altem System) wird nicht gerechnet, sonst gäbe es dort nur Minusstunden */
 const summe = (p, von, bis) => { const z = zett(), st = R.startTag(p); return R.summe(z.E, p, z.von(p.id), z.alleAbsenzarten, von < st ? st : von, bis, z.alleKostenarten, z.alleProjekte); };
@@ -97,6 +97,10 @@ const NAV = [
   ['projekte', 'Projekte', [['projekte', 'Projekte']]],
   ['verwaltung', 'Verwaltung', [['team', 'Team'], ['auswertung', 'Auswertung'], ['abrechnung', 'Abrechnung'], ['buchhaltung', 'Lohn und Buchhaltung'], ['personen', 'Personen'], ['einstellungen', 'Einstellungen']]]
 ];
+const SYMBOL = { // nur am Handy sichtbar, in der Leiste unten
+  zeit: '<circle cx="12" cy="12" r="9"/><path d="M12 7v5l3.5 2"/>', abwesenheit: '<circle cx="12" cy="12" r="4"/><path d="M12 3v2M12 19v2M3 12h2M19 12h2M5.6 5.6 7 7M17 17l1.4 1.4M5.6 18.4 7 17M17 7l1.4-1.4"/>',
+  projekte: '<path d="M3 7.5A1.5 1.5 0 0 1 4.500 6H9l2 2.500h8.500A1.500 1.500 0 0 1 21 10v7.500a1.500 1.500 0 0 1-1.500 1.500h-15A1.500 1.500 0 0 1 3 17.500z"/>', verwaltung: '<circle cx="9" cy="8.500" r="3.500"/><path d="M3 19c0-3.300 2.700-5.500 6-5.500s6 2.200 6 5.500M16 5.500a3.200 3.200 0 0 1 0 6M17.500 14c2.200.600 3.500 2.500 3.500 5"/>'
+};
 const bereich = v => NAV.find(g => g[2].some(x => x[0] === v)) || NAV[0];
 function nachAenderung() { Z = null; setTimeout(zeichne, 0); } // erst nach dem Fokuswechsel, sonst springt die Tab-Taste
 function zeichne() {
@@ -106,7 +110,7 @@ function zeichne() {
   const bereit = z.eingerichtet && (S.person || D.verwaltung);
   if (bereit && !S.person && !['personen', 'einstellungen', 'projekte'].includes(S.view)) S.view = 'personen';
   const ber = bereich(S.view); S.zuletzt[ber[0]] = S.view;
-  $('#nav').innerHTML = !bereit ? '' : NAV.filter(g => g[0] !== 'verwaltung' || D.verwaltung).map(g => `<button type="button" data-a="bereich" data-b="${g[0]}" class="${g === ber ? 'on' : ''}" ${g === ber ? 'aria-current="page"' : ''}>${g[1]}${g[0] === 'verwaltung' ? zaehlerTeam() : ''}</button>`).join('');
+  $('#nav').innerHTML = !bereit ? '' : NAV.filter(g => g[0] !== 'verwaltung' || D.verwaltung).map(g => `<button type="button" data-a="bereich" data-b="${g[0]}" class="${g === ber ? 'on' : ''}" ${g === ber ? 'aria-current="page"' : ''}><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">${SYMBOL[g[0]]}</svg>${g[1]}${g[0] === 'verwaltung' ? zaehlerTeam() : ''}</button>`).join('');
   $('#sub').innerHTML = !bereit || ber[2].length < 2 ? '' : ber[2].map(([id, t]) => `<button type="button" data-a="zeige" data-v="${id}" class="${S.view === id ? 'on' : ''}" ${S.view === id ? 'aria-current="page"' : ''}>${t}${id === 'team' ? zaehlerTeam() : ''}</button>`).join('');
   const pw = $('#person-wahl');
   pw.innerHTML = !bereit || !S.person ? '' : D.verwaltung && z.personen.length > 1

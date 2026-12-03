@@ -1,0 +1,112 @@
+/* Zeiterfassung – Gestaltung angelehnt an Apple, gleiche Farben und Formen wie die Haupt-App (html.ios).
+   Wird nach zeit.css geladen: zeit.css regelt den Aufbau, diese Datei das Aussehen.
+   --accent kommt, wenn möglich, aus dem Erscheinungsbild der Haupt-App (start.js). */
+:root {
+  --bg: #f2f2f7; --panel: #fff; --panel2: #f7f7fa; --line: rgba(60, 60, 67, .12); --line2: rgba(60, 60, 67, .2);
+  --ink: #1c1c1e; --muted: #6c6c70; --faint: #8e8e93; --fill: rgba(120, 120, 128, .12); --fill2: rgba(120, 120, 128, .2);
+  --accent: #007aff; --accent-ink: #fff; --accent-soft: color-mix(in srgb, var(--accent) 14%, #fff);
+  --ok: #1f7f3b; --ok-soft: #e3f6e8; --gruen: #34c759; --fail: #c9111e; --fail-soft: #ffe8e7; --warn: #8f5a00; --warn-soft: #fff3db; --orange: #ff9500; --info: #0060c9; --info-soft: #e5f1ff;
+  --radius: 18px; --shadow: 0 1px 2px rgba(0, 0, 0, .04), 0 6px 20px rgba(0, 0, 0, .05);
+  --font: -apple-system, BlinkMacSystemFont, "SF Pro Text", "Inter", "Segoe UI Variable Text", "Segoe UI", system-ui, sans-serif;
+  --feder: cubic-bezier(.34, 1.4, .64, 1);
+}
+html, body { font-size: 15px; letter-spacing: -.01em; -webkit-font-smoothing: antialiased; }
+h1 { font-size: 28px; font-weight: 700; letter-spacing: -.03em; } h2 { font-size: 19px; font-weight: 700; letter-spacing: -.02em; }
+.small { font-size: 13px; } .page { padding-top: 14px; }
+
+/* Kopf */
+header.top { background: rgba(255, 255, 255, .8); backdrop-filter: saturate(180%) blur(20px); -webkit-backdrop-filter: saturate(180%) blur(20px); border-bottom: .5px solid var(--line2); }
+.brand { font-weight: 600; letter-spacing: -.02em; }
+#nav button { border: 0; padding: 0 12px; } #nav button.on { color: var(--accent); border: 0; } #nav svg { display: none; }
+#sub { justify-self: start; max-width: calc(100% - 52px); margin: 14px 26px 0; padding: 2px; gap: 0; background: var(--fill); border-radius: 10px; scrollbar-width: none; }
+#sub button { border-radius: 8px; padding: 5px 18px; font-size: 14px; color: var(--ink); } #sub button.on { box-shadow: 0 1px 3px rgba(0, 0, 0, .12), 0 2px 8px rgba(0, 0, 0, .04); }
+#sub button:hover:not(.on) { background: rgba(120, 120, 128, .08); }
+
+/* Knöpfe */
+.btn { border: 0; border-radius: 999px; background: var(--fill); padding: 8px 16px; font-weight: 500; transition: transform .2s var(--feder), background .15s, filter .15s; }
+.btn:hover { background: var(--fill2); } .btn:active, button.weiter:active, .wahl button:active { transform: scale(.96); }
+.btn.sm { padding: 5px 12px; font-size: 13.5px; } .btn.ghost { color: var(--accent); background: none; } .btn.ghost:hover { background: var(--fill); }
+.btn.primary { font-weight: 600; } .btn.primary:hover { background: var(--accent); } .btn.on { background: var(--ink); }
+.btn.start { background: var(--ok); } .btn.start:hover { background: var(--ok); } .btn.stopp { background: var(--fail); } .btn.stopp:hover { background: var(--fail); }
+.datumnav .btn { width: 34px; height: 34px; padding: 0; justify-content: center; font-size: 19px; line-height: 1; color: var(--accent); } .datumnav .btn.ghost { width: auto; padding: 0 12px; font-size: 14px; }
+button.link:hover { color: var(--accent); text-decoration: none; }
+
+/* Felder */
+input[type=text], input[type=number], input[type=search], input[type=date], input[type=time], select, textarea { border: 0; background-color: var(--fill); border-radius: 10px; padding: 9px 12px; font-size: 15px; }
+input:focus, select:focus, textarea:focus { outline: 3px solid color-mix(in srgb, var(--accent) 30%, transparent); outline-offset: 0; }
+label.f { font-size: 13px; } label.f > span { font-weight: 500; }
+#person-wahl select { border-radius: 999px; padding: 7px 12px; }
+.schnell input, .uhr input { background: var(--panel); box-shadow: var(--shadow); } .schnell input { border-radius: 14px; padding: 12px 16px; } .schnell .btn { padding: 8px 20px; }
+table.t input, table.t select { border-radius: 8px; }
+/* Tabellen ohne .scroll sind selbst die Karte */
+main table.t:not(.kal, :is(.scroll, .card) *) { border-collapse: separate; border-spacing: 0; background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow); }
+/* Haken als Schalter; in langen Auswahllisten bleiben es Haken */
+.haken { gap: 10px; } .haken input { accent-color: var(--accent); }
+.einst .haken input, dialog .haken:not(.auswahl .haken) input { appearance: none; -webkit-appearance: none; width: 44px; height: 26px; border-radius: 99px; background: radial-gradient(circle at 50%, #fff 10.5px, transparent 11.5px) -9px 0 / 100% 100% no-repeat, rgba(120, 120, 128, .32); transition: background-position .2s var(--feder), background-color .2s; cursor: pointer; }
+.einst .haken input:checked, dialog .haken:not(.auswahl .haken) input:checked { background-position: 9px 0, 0 0; background-color: var(--gruen); }
+
+/* Karten und Tabellen */
+.card, .kalw, .scroll { border: 0; border-radius: var(--radius); box-shadow: var(--shadow); background: var(--panel); }
+.raster { border: 0; margin-top: 0; } .scroll > table.t:not(.raster):not(.kal), .scroll.raster { margin: 0; }
+table.t { font-size: 14px; } table.t th { font-size: 13px; font-weight: 500; border-bottom-color: var(--line); } table.t th:first-child, table.t td:first-child { padding-left: 16px; } table.t th:last-child, table.t td:last-child { padding-right: 16px; } table.t td { padding-top: 9px; padding-bottom: 9px; }
+table.t tr.sum td, .konten tr:first-child td { border-top: 1px solid var(--line2); } table.t > :last-child > tr:last-child > td { border-bottom: 0; }
+.monat { font-size: 12px; letter-spacing: -.02em; } .raster.monat td, .raster.monat th { padding-left: 2px; padding-right: 3px; } .raster.monat th.r { min-width: 28px; } .raster.monat :is(th, td):first-child { min-width: 150px; max-width: 172px; } .raster.monat :is(td, th):first-child { padding-left: 14px; } .raster.monat :is(td, th):last-child { padding-right: 10px; }
+dialog table.t :is(td, th):first-child { padding-left: 2px; } dialog table.t :is(td, th):last-child { padding-right: 2px; }
+.woche .zelle :is(input, button) { background: none; border-radius: 8px; } .woche .zelle input:hover:enabled, .woche .zelle input:focus { background: var(--fill); }
+.chip { font-weight: 500; } .note, .hinweise { border-radius: 14px; } .hinweise { color: #6b4400; } .empty { border: 0; border-radius: var(--radius); background: var(--panel); box-shadow: var(--shadow); }
+.bar { background: var(--fill2); } .bar > i { background: var(--gruen); } .bar > i.over { background: var(--orange); }
+.auswertung .balken i { border-radius: 99px; } .punkt { border-radius: 50%; width: 10px; height: 10px; }
+dialog { border-radius: 20px; box-shadow: 0 24px 60px rgba(0, 0, 0, .2); } dialog::backdrop { background: rgba(0, 0, 0, .28); } dialog .df { border-top: .5px solid var(--line2); }
+#toast { border-radius: 999px; }
+
+/* Saldi */
+.saldi { gap: 34px; } .saldi dt { font-size: 13px; } .saldi dd { font-size: 22px; letter-spacing: -.02em; } .saldi small { font-size: 14px; letter-spacing: 0; }
+
+/* Uhr wie eine Stoppuhr: grosse, leichte Ziffern und runde Knöpfe */
+.uhr, .uhr.pause { background: var(--panel); border-radius: var(--radius); box-shadow: var(--shadow); padding: 14px 18px; gap: 14px 22px; }
+.uhr .uz { font-size: 52px; font-weight: 300; letter-spacing: -.03em; min-width: 198px; line-height: 1; } .uhr.pause .uz { color: var(--faint); }
+.uwas strong { font-size: 16px; font-weight: 600; } .uwas small { font-size: 14px; } button.uwas:hover strong { text-decoration: none; color: var(--accent); } .uhr input { background: var(--fill); box-shadow: none; }
+.uhr .btn { width: 68px; height: 68px; border-radius: 50%; padding: 0; justify-content: center; flex: none; font-size: 14px; font-weight: 500; box-shadow: inset 0 0 0 2px var(--panel), 0 0 0 1.5px var(--fill2); margin: 2px; } .uhr .btn:is(.start, .stopp) :is(.play, .halt) { display: none; }
+.uhr .btn.start { background: var(--ok-soft); color: #17692f; box-shadow: inset 0 0 0 2px var(--panel), 0 0 0 1.5px #bfe9ca; } .uhr .btn.stopp { background: var(--fail-soft); color: #b30d18; box-shadow: inset 0 0 0 2px var(--panel), 0 0 0 1.5px #ffcdca; } .uhr .btn:is(.start, .stopp):hover { filter: brightness(.96); }
+.haeufig { gap: 8px; } .haeufig button { border: 0; border-radius: 12px; background: var(--fill); padding: 8px 12px; } .haeufig button:hover { background: var(--fill2); }
+.wahl { gap: 8px; } .wahl button { border: 0; border-radius: 14px; box-shadow: var(--shadow); padding: 8px 14px; font-size: 14px; } .wahl button:hover { background: var(--panel2); } .wahl .play, button.weiter { color: var(--ok); }
+button.weiter { border: 0; border-radius: 50%; background: var(--fill); transition: transform .2s var(--feder); } button.weiter:hover { background: var(--ok-soft); }
+
+/* Tage: Ring füllt sich bis zum Tagessoll, heute ist die Zahl gefüllt */
+.kt { align-items: center; gap: 0 8px; padding: 9px 8px; border-left: 0; font-size: 14px; } .kt small { color: var(--muted); font-size: 13px; } .kt em { font-size: 12.5px; } .streifen .kt em { display: none; }
+.kt .ring { width: 36px; height: 36px; flex: none; border-radius: 50%; display: grid; place-items: center; font-size: 14px; font-weight: 600; background: conic-gradient(var(--gruen) calc(var(--p) * 1%), var(--fill2) 0); position: relative; isolation: isolate; } .kt .ring::before { content: ""; position: absolute; inset: 3.5px; border-radius: 50%; background: var(--panel); z-index: -1; }
+.kt .ring.ohne { background: none; } .kt .ring.ohne::before { background: none; } .kt.heute .ring { color: #fff; } .kt.heute .ring::before { background: var(--accent); inset: 5px; box-shadow: 0 0 0 1.5px var(--panel); }
+.kt.frei { color: var(--faint); background: none; } .kt.gewaehlt { box-shadow: none; } .kt.gewaehlt small { color: var(--ink); font-weight: 600; } .kt.gewaehlt::after { content: ""; position: absolute; left: 8px; right: 8px; bottom: 0; height: 3px; border-radius: 3px 3px 0 0; background: var(--accent); } .kt { position: relative; }
+.kkopf { border-radius: var(--radius) var(--radius) 0 0; border-bottom: .5px solid var(--line2); background: rgba(255, 255, 255, .92); } .kt:last-child { border-top-right-radius: var(--radius); } .streifen .kt:first-child { border-top-left-radius: var(--radius); }
+
+/* Kalender */
+.koben { border-bottom-color: var(--line); } .kleer { font-size: 11px; } .ktag.frei, .kzelle.frei { background-color: var(--panel2); } .kstunden .ktag:last-child { border-bottom-right-radius: var(--radius); }
+.kchip, .kblock { border-radius: 6px; background: color-mix(in srgb, var(--f) 18%, #fff); color: color-mix(in srgb, var(--f) 48%, #000); font-size: 12.5px; } .kchip.ferien { --f: #34c759 !important; background: var(--ok-soft); } .kchip.absenz { --f: #8e8e93 !important; background: #ececf0; }
+.klaeuft { border-radius: 6px; } .kneu { border-radius: 6px; background: var(--accent); }
+.kjetzt { background: #ff3b30; } .kjetzt::before { content: ""; position: absolute; left: -4px; top: -3px; width: 8px; height: 8px; border-radius: 50%; background: #ff3b30; }
+.kal th { font-size: 13px; } .kal td, .kal button { border-radius: 7px; } .kal td { background: none; } .kal { padding: 12px 14px; } .legende i { border-radius: 4px; }
+.kal .k-a1, .legende .k-a1 { background: color-mix(in srgb, var(--accent) 16%, #fff); } .kal .k-a2, .legende .k-a2 { background: color-mix(in srgb, var(--accent) 40%, #fff); } .kal .k-a3, .legende .k-a3 { background: color-mix(in srgb, var(--accent) 90%, #000); }
+.kal .k-fer, .legende .k-fer { background: #248a3d; } .kal .k-abs, .legende .k-abs { background: #636366; } .kal .k-ft, .legende .k-ft { background: #d1d1d6; } .kal .k-we, .legende .k-we { background: #e9e9ee; color: #6c6c70; } .kal .k-antrag, .legende .k-antrag { background: repeating-linear-gradient(135deg, #ffdf9e 0 4px, #fff 4px 8px); }
+
+/* Tagesliste, Projektbalken, Team */
+.tkopf { padding: 18px 20px 12px; } .tz { padding: 11px 20px; position: relative; border-top: 0; } .tz::before { content: ""; position: absolute; top: 0; right: 0; left: 20px; border-top: .5px solid var(--line2); } .tw strong { font-weight: 600; } .tw small { font-size: 14px; } .tz .zz { font-size: 14px; } button.tw:hover strong { text-decoration: none; color: var(--accent); }
+.tan .punkt { background: var(--gruen); } .tliste .tz:last-child { border-radius: 0 0 var(--radius) var(--radius); } .tleer, .tfuss { padding-left: 20px; padding-right: 20px; }
+.vbar { height: 12px; border-radius: 99px; overflow: hidden; } .vbar i { border-radius: 0; } .vert ul { font-size: 14px; }
+.jetzt { gap: 12px; } .jetzt li { padding: 12px 18px 12px 34px; border: 0; border-radius: 14px; background: var(--panel); box-shadow: var(--shadow); position: relative; min-width: 190px; } .jetzt li::before { content: ""; position: absolute; left: 15px; top: 19px; width: 9px; height: 9px; border-radius: 50%; background: var(--fill2); } .jetzt li.da::before { background: var(--gruen); } .jetzt li.pa::before { background: var(--orange); } .jetzt b { font-weight: 600; }
+
+/* Handy: Bereiche unten wie eine Tab-Leiste */
+@media (max-width: 860px) {
+  header.top { background: var(--panel); backdrop-filter: none; -webkit-backdrop-filter: none; padding: 8px 12px; } /* Filter würde die feste Leiste unten einfangen */
+  .app { padding-bottom: calc(56px + env(safe-area-inset-bottom, 0px)); } #nav:empty { display: none; }
+  #nav { position: fixed; left: 0; right: 0; bottom: 0; z-index: 20; background: rgba(255, 255, 255, .92); border-top: .5px solid var(--line2); padding-bottom: env(safe-area-inset-bottom, 0px); }
+  #nav button { display: flex; flex-direction: column; align-items: center; gap: 2px; padding: 7px 2px 6px; font-size: 11.5px; position: relative; } #nav svg { display: block; width: 25px; height: 25px; } #nav .chip { position: absolute; top: 2px; left: 50%; margin-left: 8px; padding: 0 6px; font-size: 11px; background: #d70015; color: #fff; }
+  #sub { margin: 12px 12px 0; max-width: calc(100% - 24px); justify-self: stretch; } #sub button { flex: 1 0 auto; padding: 6px 12px; } h1 { font-size: 22px; }
+  .saldi dd { font-size: 19px; } .saldi small { font-size: 13px; }
+}
+@media (max-width: 700px) {
+  .kt { gap: 3px; padding: 8px 1px 10px; } .kt small { font-size: 12px; } .kt span { font-size: 11.5px; } .kt.gewaehlt::after { left: 14px; right: 14px; }
+  .uhr { padding: 18px; text-align: center; justify-content: space-between; } .uhr .uz { flex-basis: 100%; font-size: 68px; order: 1; } .uhr .uwas { order: 2; flex: 1 0 100%; text-align: center; } .uhr input { order: 3; } .uhr .btn { order: 4; flex: none; width: 78px; height: 78px; padding: 0; font-size: 15px; }
+  .uhr.pause .btn.start { order: 5; }
+  .schnell .btn { padding: 12px; } .streifen .kt:nth-child(2) { border-left: 0; } .tz { padding: 11px 14px; } .tz::before { left: 14px; }
+}
+@media (prefers-reduced-motion: reduce) { .btn, button.weiter, .haken input { transition: none !important; } .btn:active, button.weiter:active, .wahl button:active { transform: none; } }

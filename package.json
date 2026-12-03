@@ -1,6 +1,6 @@
 {
   "name": "bauorbit-desktop",
-  "version": "1.31.0",
+  "version": "1.32.0",
   "description": "Bauorbit – Bau-Management-Werkzeug (Desktop-Version)",
   "main": "src/main.js",
   "author": "Serdar Yavuz",

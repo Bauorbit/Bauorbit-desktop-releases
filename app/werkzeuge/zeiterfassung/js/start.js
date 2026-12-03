@@ -27,6 +27,9 @@ SENDEN.einrichten = form => {
   S.view = 'personen'; nachAenderung(); melde('Eingerichtet. Übertrag und Team unter Personen ergänzen.');
 };
 
+/* Akzentfarbe aus dem Erscheinungsbild der Haupt-App. Ohne Zugriff (Datei, eigenes Fenster) bleibt das Blau aus apple.css */
+try { const c = parent !== window && parent.getComputedStyle(parent.document.documentElement).getPropertyValue('--ui-acc').trim(); if (c) document.documentElement.style.setProperty('--accent', c); } catch (e) { /* andere Herkunft */ }
+
 /* ---------- Ereignisse ---------- */
 const MERKEN = ['tag', 'kalender', 'woche']; // zuletzt benutzte Ansicht öffnet beim nächsten Mal
 AKTION.zeige = el => { S.view = el.dataset.v; if (MERKEN.includes(S.view)) localStorage.setItem('zeit-ansicht', S.view); zeichne(); $('#main').scrollTop = 0; };

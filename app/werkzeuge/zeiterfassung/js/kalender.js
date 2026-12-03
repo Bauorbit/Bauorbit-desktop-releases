@@ -27,7 +27,7 @@ function spuren(l) {
 const tagKl = (p, d) => [d === S.datum ? 'gewaehlt' : '', d === R.heute() ? 'heute' : '', R.tagSoll(zett().E, p, d).soll > 0 ? '' : 'frei', gesperrt(p.id, d) ? 'zu' : ''].join(' ');
 function tagKopf(p, d, i) {
   const s = summe(p, d, d), soll = s.soll + s.vorhol, fr = R.frei(zett().E, d), vorbei = d < R.heute() && d >= R.startTag(p);
-  return `<button type="button" class="kt ${tagKl(p, d)}" data-a="zuTag" data-d="${d}" aria-pressed="${d === S.datum}" title="${esc(fdl(d) + (fr ? ', ' + fr.name : ''))}"><b>${TAG[i]} ${+d.slice(8)}.</b><span>${fr && !s.verbucht ? esc(fr.name) : soll || s.verbucht ? fh(s.verbucht) : ''}</span>${vorbei && (soll || s.verbucht) && R.r2(s.diff) ? `<em class="${vz(s.diff)}">${fvz(s.diff)}</em>` : ''}${soll ? `<i class="fuell"><i style="width:${Math.min(100, s.verbucht / soll * 100)}%"></i></i>` : ''}</button>`;
+  return `<button type="button" class="kt ${tagKl(p, d)}" data-a="zuTag" data-d="${d}" aria-pressed="${d === S.datum}" title="${esc(fdl(d) + (fr ? ', ' + fr.name : ''))}"><small>${TAG[i]}</small><b class="ring ${soll ? '' : 'ohne'}" style="--p:${soll ? Math.min(100, s.verbucht / soll * 100) : 0}">${+d.slice(8)}</b><span>${fr && !s.verbucht ? esc(fr.name) : soll || s.verbucht ? fh(s.verbucht) : ''}</span>${vorbei && (soll || s.verbucht) && R.r2(s.diff) ? `<em class="${vz(s.diff)}">${fvz(s.diff)}</em>` : ''}</button>`;
 }
 ANSICHT.kalender = () => {
   const p = person(), z = zett(), mo = R.montag(S.datum), tage = R.tageVon(mo, R.plus(mo, 6)), l = z.von(p.id).filter(e => e.datum >= mo && e.datum <= tage[6] && e.art !== 'korrektur');

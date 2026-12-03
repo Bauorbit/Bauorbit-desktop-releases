@@ -98,7 +98,6 @@ header.top { grid-column: 1; min-height: 54px; gap: 22px; } .top .proj { justify
 .wahl { display: flex; align-items: center; gap: 6px; margin: 0 0 14px; } .wahl button { display: flex; align-items: center; border: 1px solid var(--line2); border-radius: 7px; background: var(--panel); padding: 5px 10px; font-size: 13px; cursor: pointer; flex: 0 1 270px; min-width: 0; text-align: left; line-height: 1.3; } .wahl button:hover { border-color: var(--ok); } .wahl .play { color: var(--ok); } .wahl button span { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; } .wahl small { display: block; overflow: hidden; text-overflow: ellipsis; color: var(--muted); }
 #timer > span { max-width: 170px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 .klaeuft { position: absolute; left: 0; right: 2px; z-index: 2; pointer-events: none; overflow: hidden; padding: 2px 6px; font-size: 12px; line-height: 1.3; border-radius: 4px; background: var(--ok); color: #fff; } .klaeuft b, .klaeuft small { display: block; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; font-weight: 600; } .klaeuft small { font-weight: 400; font-size: 11px; }
-.fuell { display: block; flex-basis: 100%; height: 3px; margin-top: 5px; background: var(--line); border-radius: 2px; } .fuell i { display: block; height: 100%; background: var(--ok); border-radius: 2px; }
 
 /* Tagesliste */
 .tagw { max-width: 980px; } .streifen { display: grid; grid-template-columns: repeat(7, minmax(0, 1fr)); } .streifen .kt:first-child { border-left: 0; border-top-left-radius: 7px; }
@@ -115,5 +114,5 @@ header.top { grid-column: 1; min-height: 54px; gap: 22px; } .top .proj { justify
 @media (max-width: 700px) {
   .uhr { flex-wrap: wrap; } .uhr .uwas { flex: 1; } .uhr input { flex-basis: 100%; } .uhr .btn { flex: 1; padding: 10px; } .uhr .luft { display: none; }
   .schnell { flex-wrap: wrap; } .schnell input { flex-basis: 100%; } .schnell .btn { flex: 1; padding: 10px; } :is(.uhr, .schnell) .btn { justify-content: center; text-align: center; } .wahl > span { display: none; } .wahl button { flex: 1; } .wahl button:nth-of-type(n+3), .zz:empty { display: none; }
-  .streifen .kt:nth-child(2) { border-left: 1px solid var(--line); } .tz { padding: 9px 10px; gap: 8px; } .tz .zz { width: 78px; font-size: 12px; } .fuell { width: 80%; flex: none; }
+  .streifen .kt:nth-child(2) { border-left: 1px solid var(--line); } .tz { padding: 9px 10px; gap: 8px; } .tz .zz { width: 78px; font-size: 12px; }
 }
