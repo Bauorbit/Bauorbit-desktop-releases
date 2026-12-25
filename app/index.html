@@ -4048,7 +4048,7 @@ let _retryTimer=null;
 // Der zugrundeliegende Fehler-Zustand (_lastCloudError) wird weiterhin korrekt mitgeführt,
 // nur die AUFWÄNDIGE, WIEDERHOLTE visuelle Aktualisierung wird während des Sammel-Vorgangs
 // unterdrückt; am Ende wird einmalig der tatsächliche Endzustand angezeigt.
-let _bulkSyncInProgress=false;
+let _bulkSyncInProgress=0; // Zähler, weil Abgleich und Warteschlange gleichzeitig laufen können
 function _cloudErr(msg){
   _lastCloudError=msg;
   if(!_bulkSyncInProgress){ try{ if(typeof onCloudError==='function') onCloudError(msg); }catch(e){} }
@@ -4126,26 +4126,28 @@ async function _offloadImages(table,row){
   return row;
 }
 
-async function cloudUpsert(table,row){
-  if(!cloudEnabled()) return false;
-  if(!_online){ cloudEnqueue({op:'upsert',table,row}); return false; }
+// Vormerken, dass ein Datensatz auf diesem Gerät geändert ('upsert') oder gelöscht ('delete') wurde.
+// put()/del() rufen das VOR der lokalen Änderung auf. Die Vormerkung gilt in diesem Fenster sofort.
+function cloudMerken(table,id,op){
+  if(!CLOUD_CONFIG.enabled) return null; // reiner Lokalbetrieb/Vorschau
+  return _offenSetzen(table,id,op,_offenKonto());
+}
+// Lädt eine mit cloudMerken() vorgemerkte Änderung hoch. true = bestätigt in der Cloud.
+async function cloudUpsert(table,row,marke){
+  if(!marke) return false;
+  // Stand jetzt festhalten: das Formular kann dasselbe Objekt weiter ändern, ohne zu speichern
+  const stand=(cloudEnabled()&&_online)?JSON.parse(JSON.stringify(row)):null;
+  await marke.gespeichert;
+  if(!stand||!cloudEnabled()||!_online) return false; // bleibt vorgemerkt
   try{
-    // Bilder auslagern – auf einer KOPIE, damit die lokale Anzeige die schnellen Base64 behält.
-    const slim=await _offloadImages(table, JSON.parse(JSON.stringify(row)));
-    // Speicher voll: Dateien konnten nicht ausgelagert werden und stecken noch als Base64 im
-    // Datensatz. Diesen NICHT hochladen (würde die Datenbank aufblähen) - er bleibt lokal und wird
-    // beim nächsten Abgleich erneut versucht, sobald wieder Platz ist.
-    if(_storageFull() && JSON.stringify(slim).length>500000){
-      console.warn('[Cloud] Speicher voll – Datensatz mit eingebetteten Dateien bleibt lokal ('+table+')');
-      return false;
-    }
-    const {data,error}=await _withTimeout(_sb.from(table).upsert(_toRow(slim)).select('id'),20000,'Hochladen ('+table+')');
-    if(error) throw error;
-    // Berechtigung (RLS) kann einen Vorgang lautlos auf 0 Zeilen reduzieren, ohne Fehler zu werfen –
-    // das machen wir hier sichtbar, statt es unbemerkt verschwinden zu lassen.
-    if(!data||!data.length) throw new Error('Keine Berechtigung (0 Zeilen betroffen) – evtl. nicht Eigentümer/Mitglied dieses Datensatzes');
-    _cloudOk();
-    return true;
+    const ok=await _nacheinander(table+':'+row.id,async()=>{
+      if(!_istAktuell(table,row.id,marke.marke)) return false; // inzwischen neuer geändert, gelöscht oder schon erledigt
+      if(!(await _uploadRow(table,stand))) return false; // Speicher voll
+      await _offenErledigt(table,row.id,marke.marke);
+      return true;
+    });
+    if(ok) _cloudOk();
+    return ok;
   }catch(e){
     if(_isMissingTableErr(e)){
       _cloudMissingTables.add(table);
@@ -4154,22 +4156,66 @@ async function cloudUpsert(table,row){
     }
     console.warn('[Cloud] upsert fehlgeschlagen ('+table+'):',e.message);
     _cloudErr('Upload fehlgeschlagen ('+table+'): '+e.message);
-    cloudEnqueue({op:'upsert',table,row});
     return false;
   }
 }
-async function cloudDelete(table,id){
-  if(!cloudEnabled()) return;
-  if(!_online){ cloudEnqueue({op:'delete',table,id}); return; }
+// Vorgänge am SELBEN Datensatz laufen nacheinander, sonst könnte ein älterer Upload einen neueren oder
+// eine Löschung überholen. Ein hängender Vorgang hält die folgenden höchstens 2 Minuten auf.
+const _ketten=new Map();
+function _nacheinander(key,fn){
+  const vor=_ketten.get(key)||Promise.resolve(), p=vor.then(fn);
+  let uhr; const ende=vor.then(()=>Promise.race([p.catch(()=>{}),new Promise(r=>{ uhr=setTimeout(r,120000); })])).then(()=>{ clearTimeout(uhr); if(_ketten.get(key)===ende) _ketten.delete(key); });
+  _ketten.set(key,ende);
+  return p;
+}
+// Zeitpunkt des letzten bestätigten Uploads je Datensatz: Ein Abgleich, dessen Cloud-Stand älter ist, darf
+// den Datensatz nicht als "anderswo gelöscht" werten.
+const _hochgeladenUm=new Map();
+// Lädt einen Datensatz hoch. true = bestätigt in der Cloud, false = Speicher voll, sonst Ausnahme.
+async function _uploadRow(table,row){
+  // Bilder auslagern – auf einer KOPIE, damit die lokale Anzeige die schnellen Base64 behält.
+  const slim=await _offloadImages(table, JSON.parse(JSON.stringify(row)));
+  // Speicher voll: Dateien konnten nicht ausgelagert werden und stecken noch als Base64 im
+  // Datensatz. Diesen NICHT hochladen (würde die Datenbank aufblähen) - er bleibt lokal und wird
+  // beim nächsten Abgleich erneut versucht, sobald wieder Platz ist.
+  if(_storageFull() && JSON.stringify(slim).length>500000){
+    console.warn('[Cloud] Speicher voll – Datensatz mit eingebetteten Dateien bleibt lokal ('+table+')');
+    return false;
+  }
+  const {data,error}=await _withTimeout(_sb.from(table).upsert(_toRow(slim)).select('id'),20000,'Hochladen ('+table+')');
+  if(error) throw error;
+  // Berechtigung (RLS) kann einen Vorgang lautlos auf 0 Zeilen reduzieren, ohne Fehler zu werfen –
+  // das machen wir hier sichtbar, statt es unbemerkt verschwinden zu lassen.
+  if(!data||!data.length) throw _keineRechte('Keine Berechtigung (0 Zeilen betroffen) – evtl. nicht Eigentümer/Mitglied dieses Datensatzes');
+  _hochgeladenUm.set(table+':'+row.id,Date.now());
+  return true;
+}
+function _keineRechte(text){ const e=new Error(text); e.code='42501'; return e; }
+// Löscht in der Cloud. 0 betroffene Zeilen ist in Ordnung, wenn es die Zeile gar nicht (mehr) gibt.
+// Ist sie noch sichtbar, fehlt das Recht zum Löschen – das wird gemeldet statt verschluckt.
+// Ergebnis: true = gelöscht, false = Zeile gab es nicht oder ist für dieses Konto unsichtbar.
+async function _deleteRow(table,id){
+  const {data,error}=await _withTimeout(_sb.from(table).delete().eq('id',id).select('id'),20000,'Löschen ('+table+')');
+  if(error) throw error;
+  if(data&&data.length) return true;
+  const r=await _withTimeout(_sb.from(table).select('id').eq('id',id),20000,'Löschen prüfen ('+table+')');
+  if(r.error) throw r.error;
+  if(r.data&&r.data.length) throw _keineRechte('Keine Berechtigung zum Löschen – evtl. nicht Eigentümer/Mitglied dieses Datensatzes');
+  return false;
+}
+async function cloudDelete(table,id,marke){
+  marke=marke||cloudMerken(table,id,'delete');
+  if(!marke) return;
+  await marke.gespeichert;
+  if(!cloudEnabled()||!_online) return; // bleibt vorgemerkt
   try{
-    const {data,error}=await _withTimeout(_sb.from(table).delete().eq('id',id).select('id'),20000,'Löschen ('+table+')');
-    if(error) throw error;
-    // Berechtigung (RLS) kann ein Löschen lautlos auf 0 Zeilen reduzieren (kein Fehler, aber auch
-    // nichts gelöscht) – dadurch tauchte der Datensatz beim nächsten Sync scheinbar "wieder auf".
-    // Das machen wir jetzt sichtbar, statt es unbemerkt zu lassen.
-    if(!data||!data.length) throw new Error('Keine Berechtigung zum Löschen (0 Zeilen betroffen) – evtl. nicht Eigentümer/Mitglied dieses Datensatzes');
+    await _nacheinander(table+':'+id,async()=>{
+      if(!_istAktuell(table,id,marke.marke)) return;
+      await _deleteRow(table,id);
+      await _offenErledigt(table,id,marke.marke);
+    });
     _cloudOk();
-  }catch(e){ if(_isMissingTableErr(e)){ _cloudMissingTables.add(table); return; } console.warn('[Cloud] delete fehlgeschlagen:',e.message); _cloudErr('Löschen fehlgeschlagen ('+table+'): '+e.message); cloudEnqueue({op:'delete',table,id}); }
+  }catch(e){ if(_isMissingTableErr(e)){ _cloudMissingTables.add(table); return; } console.warn('[Cloud] delete fehlgeschlagen:',e.message); _cloudErr('Löschen fehlgeschlagen ('+table+'): '+e.message); }
 }
 async function cloudPullAll(table){
   if(!cloudEnabled()) return null;
@@ -4184,59 +4230,224 @@ async function cloudPullAll(table){
   }
 }
 
-/* ---------- Offline-Warteschlange ---------- */
-const MAX_QUEUE_ATTEMPTS=5; // ab hier wird ein dauerhaft fehlschlagender Eintrag nicht mehr endlos wiederholt
-function cloudEnqueue(item){
-  try{
-    const q=JSON.parse(localStorage.getItem(_syncQueueKey)||'[]');
-    q.push({...item,ts:Date.now(),attempts:0});
-    localStorage.setItem(_syncQueueKey,JSON.stringify(q));
-  }catch(e){
-    // localStorage-Limit erreicht (z.B. sehr grosse Datei) – nicht crashen.
-    // Ohne Warteschlangen-Eintrag wird der Retry beim nächsten Login über cloudSyncUp nachgeholt.
-    console.warn('[Cloud] Warteschlange voll, Eintrag übersprungen:',e.message);
-    try{ localStorage.removeItem(_syncQueueKey); }catch(_){} // kaputten/übergrossen Queue-Eintrag verwerfen
+/* ---------- Offene Vorgänge ("noch nicht in der Cloud") ----------
+   Je Datensatz höchstens EIN kleiner Eintrag (Tabelle, ID, Art, Konto) ohne Inhalt in einer eigenen IndexedDB
+   'bauorbit-sync'. Der Inhalt kommt beim Hochladen aus dem lokalen Datensatz. Früher lag der ganze Datensatz
+   samt Fotos in localStorage (ca. 5 MB): War das voll, ging die ganze Warteschlange verloren, und der nächste
+   Abgleich löschte die Datensätze auch lokal, weil sie in der Cloud fehlten.
+   Regeln:
+   - Vorgemerkt wird nur, was der Benutzer hier geändert oder gelöscht hat (put/del), nie ein Abgleich.
+   - Was vorgemerkt ist, rührt kein Abgleich an: nicht löschen, nicht überschreiben, nicht zurückholen.
+   - Hochgeladen wird nur unter dem Konto, das die Änderung gemacht hat. */
+const MAX_QUEUE_ATTEMPTS=5; // so oft darf der Server ablehnen, danach nur noch ein Versuch pro halbe Stunde
+let _offenDb=null;
+const _offenMem=new Map(); // Vormerkungen aus diesem Fenster: gelten sofort, auch bevor IndexedDB geschrieben hat
+const _offenVersucht=new Map(); // aufgegebene Einträge -> Zeitpunkt des letzten Versuchs
+function _offenOpen(){
+  if(!_offenDb){
+    _offenDb=new Promise((res,rej)=>{
+      const r=indexedDB.open('bauorbit-sync',1);
+      r.onupgradeneeded=()=>{ r.result.createObjectStore('offen',{keyPath:'key'}); r.result.createObjectStore('meta'); };
+      r.onsuccess=()=>{ const d=r.result; d.onclose=()=>{ _offenDb=null; }; d.onversionchange=()=>{ d.close(); _offenDb=null; }; res(d); };
+      r.onerror=()=>rej(r.error);
+    });
+    _offenDb.catch(()=>{ _offenDb=null; });
   }
+  return _offenDb;
 }
-async function cloudFlushQueue(){
-  if(!cloudEnabled()||!_online) return;
-  let q=[];
-  try{ q=JSON.parse(localStorage.getItem(_syncQueueKey)||'[]'); }catch(e){ q=[]; }
-  if(!q.length) return;
-  const remaining=[];
-  const givenUp=[]; // Einträge, die dauerhaft scheitern und NICHT mehr weiter wiederholt werden
-  _bulkSyncInProgress=true;
+// Eine Transaktion; fn(store,ergebnis) legt das Resultat über ergebnis(wert) fest.
+async function _offenTx(mode,fn,store){
+  const d=await _offenOpen();
+  return new Promise((res,rej)=>{
+    let wert; const tx=d.transaction(store||'offen',mode);
+    tx.oncomplete=()=>res(wert); tx.onerror=tx.onabort=()=>rej(tx.error||new Error('IndexedDB'));
+    fn(tx.objectStore(store||'offen'),v=>{ wert=v; });
+  });
+}
+// Konto, dem eine Änderung gehört. Im Notbetrieb das Konto des gewählten Benutzers, sonst null = unbekannt.
+function _offenKonto(){
+  if(typeof CURRENT_AUTH!=='undefined' && CURRENT_AUTH && CURRENT_AUTH.id) return CURRENT_AUTH.id;
+  return (typeof CURRENT_USER!=='undefined' && CURRENT_USER && CURRENT_USER.authId) || null;
+}
+// Der letzte Vorgang je Datensatz gilt. Die Marke verhindert, dass ein älterer, später fertig gewordener
+// Upload die Vormerkung einer neueren Änderung löscht.
+function _offenSetzen(table,id,op,konto){
+  const key=table+':'+id, marke=Date.now()+'-'+Math.random().toString(36).slice(2);
+  const e={key,table,id,op,konto,marke,ts:Date.now(),attempts:0}, m={e,inDb:false};
+  _offenMem.set(key,m); _offenVersucht.delete(key);
+  const gespeichert=_offenTx('readwrite',st=>{ st.put(e); }).then(()=>{ m.inDb=true; return true; },
+    err=>{ console.warn('[Cloud] Vormerken fehlgeschlagen:',err&&err.message); return false; });
+  return {marke,gespeichert};
+}
+function _istAktuell(table,id,marke){ const m=_offenMem.get(table+':'+id); return !!m && m.e.marke===marke; }
+async function _offenErledigt(table,id,marke){
+  const key=table+':'+id;
+  try{ await _offenTx('readwrite',st=>{ const r=st.get(key); r.onsuccess=()=>{ if(r.result&&r.result.marke===marke) st.delete(key); }; }); }catch(e){}
+  if(_istAktuell(table,id,marke)) _offenMem.delete(key);
+}
+async function _offenAblehnung(e0,fehler){
+  const m=_offenMem.get(e0.key); if(m&&m.e.marke===e0.marke) m.e.attempts++;
+  try{ await _offenTx('readwrite',st=>{ const r=st.get(e0.key); r.onsuccess=()=>{ const x=r.result; if(x&&x.marke===e0.marke){ x.attempts=(x.attempts||0)+1; x.fehler=String(fehler||''); st.put(x); } }; }); }catch(e){}
+}
+// Alle offenen Vorgänge als Map (Tabelle:ID -> Eintrag). null = nicht lesbar, dann darf NICHTS gelöscht werden.
+async function _offenAlle(){
   try{
-    for(const item of q){
-      try{
-        if(item.op==='upsert'){ const r=item.table==='acceptances'?await _offloadImages(item.table,JSON.parse(JSON.stringify(item.row))):item.row; const {error}=await _sb.from(item.table).upsert(_toRow(r)); if(error) throw error; }
-        else if(item.op==='delete'){ const {error}=await _sb.from(item.table).delete().eq('id',item.id); if(error) throw error; }
-      }catch(e){
-        if(_isMissingTableErr(e)){ _cloudMissingTables.add(item.table); continue; } // wird nach Anlage der Tabelle über cloudSyncUp nachgeholt
-        const attempts=(item.attempts||0)+1;
-        // Ein dauerhaft fehlschlagender EINZELNER Eintrag darf nicht endlos die ganze Warteschlange
-        // blockieren und dabei die Pille ständig zwischen "Fehler" und "synchronisiert" hin- und
-        // herspringen lassen (andere, funktionierende Einträge kommen ja durch). Nach mehreren
-        // erfolglosen Versuchen wird er stattdessen sichtbar und dauerhaft als Problem gemeldet.
-        if(attempts>=MAX_QUEUE_ATTEMPTS){ givenUp.push({...item,lastError:e.message}); }
-        else{ remaining.push({...item,attempts}); }
+    await _altbestandUebernehmen();
+    const inDb=new Set([..._offenMem].filter(([,m])=>m.inDb).map(([k])=>k)); // vor dem Lesen bereits gespeichert
+    const l=await _offenTx('readonly',(st,erg)=>{ const r=st.getAll(); r.onsuccess=()=>erg(r.result); });
+    const alle=new Map((l||[]).map(e=>[e.key,e]));
+    _offenMem.forEach((m,k)=>{
+      const d=alle.get(k);
+      if(inDb.has(k) && m.inDb && (!d||d.marke!==m.e.marke)) _offenMem.delete(k); // in einem anderen Fenster erledigt oder ersetzt
+      else alle.set(k,m.e);
+    });
+    return alle;
+  }catch(e){ console.warn('[Cloud] Offene Vorgänge nicht lesbar:',e&&e.message); return null; }
+}
+function _offenMemAlle(){ return new Map([..._offenMem].map(([k,m])=>[k,m.e])); }
+// Darf das angemeldete Konto diesen Vorgang hochladen? Bei unbekanntem Konto (Einträge aus älteren Versionen)
+// nur, wenn es im zugehörigen Projekt Eigentümer oder Mitglied ist.
+async function _darfHochladen(e,ich){
+  if(e.konto) return e.konto===ich;
+  if(e.op==='delete') return true;
+  const row=await get(e.table,e.id); if(!row) return true;
+  if(e.table!=='projects' && !row.projectId) return true;
+  const p=e.table==='projects'?row:await get('projects',row.projectId);
+  if(!p) return false;
+  const mitglieder=Array.isArray(p.members)?p.members:[];
+  return (!p.ownerId&&!mitglieder.length) || p.ownerId===ich || mitglieder.includes(ich);
+}
+// Einmalige Übernahme aus Versionen bis 1.32: Warteschlange und aufgegebene Einträge (localStorage, ganze
+// Datensätze) sowie Datensätze mit Fotos, die es nie in die Cloud geschafft haben.
+let _altUebernahme=null;
+function _altbestandUebernehmen(){
+  if(!_altUebernahme){ _altUebernahme=_altbestand(); _altUebernahme.catch(()=>{ _altUebernahme=null; }); }
+  return _altUebernahme;
+}
+const _GIVEUP_KEY='bauorbit_sync_giveups';
+async function _altbestand(){
+  const lies=k=>{ try{ const q=JSON.parse(localStorage.getItem(k)||'[]'); return Array.isArray(q)?q:[]; }catch(_){ return []; } };
+  const letzte=new Map(); // je Datensatz zählt nur der letzte Eintrag
+  const auf=(q,aufgegeben)=>q.forEach(it=>{ const id=it&&(it.op==='delete'?it.id:(it.row&&it.row.id)); if(id&&it.table) letzte.set(it.table+':'+id,{it,id,aufgegeben}); });
+  auf(lies(_GIVEUP_KEY),true); auf(lies(_syncQueueKey),false);
+  const warten=[], merken=(t,id,op)=>warten.push(_offenSetzen(t,id,op,null).gespeichert);
+  const schon=new Set(await _offenTx('readonly',(st,erg)=>{ const r=st.getAllKeys(); r.onsuccess=()=>erg(r.result); }));
+  for(const [key,{it,id,aufgegeben}] of letzte){
+    if(_offenMem.has(key)||schon.has(key)) continue; // seither neu geändert
+    // Aufgegebene Löschungen nicht nachholen: der Datensatz kann inzwischen wiederhergestellt oder weiterbearbeitet sein
+    if(it.op==='delete'){ if(!aufgegeben) merken(it.table,id,'delete'); continue; }
+    if(typeof _isTombstoned==='function' && _isTombstoned(it.table,id)) continue;
+    const lokal=await get(it.table,id);
+    if(aufgegeben){
+      if(it.table==='trash'||(lokal && _syncHashes[key]===_quickHash(lokal))) continue; // später erfolgreich hochgeladen
+      // Hier noch vorhanden und nie in der Cloud gesehen: weiter versuchen, sonst löscht ihn der Abgleich
+      if(lokal && _syncHashes[key]===undefined && !(_getKnownCloudIds(it.table)||[]).includes(id)){ merken(it.table,id,'upsert'); continue; }
+      // Sonst kann er Monate alt und inzwischen anderswo gelöscht oder geändert sein: nicht hochladen, sondern in den
+      // Papierkorb legen, von dort lässt er sich wiederherstellen
+      const e={id:'alt_'+it.table+'_'+id,_trash:true,store:it.table,recId:id,batch:'alt_'+id,projectId:it.row.projectId||(it.table==='projects'?id:''),
+        label:_trashLabel(it.table,it.row),data:it.row,deletedAt:nowISO(),deletedBy:'Nicht hochgeladen (ältere Version)'};
+      await putLocal('trash',e); merken('trash',e.id,'upsert');
+      continue;
+    }else if(lokal && typeof _quickHash==='function' && _syncHashes[key]===_quickHash(lokal)) continue; // später erfolgreich hochgeladen
+    await putLocal(it.table,it.row); // zuerst speichern, dann vormerken: scheitert es, bleibt die alte Warteschlange stehen
+    merken(it.table,id,'upsert');
+  }
+  if(!(await _offenTx('readonly',(st,erg)=>{ const r=st.get('altbestand'); r.onsuccess=()=>erg(r.result); },'meta'))){
+    // Hier mit eingebetteten Fotos erfasst, nie bestätigt hochgeladen, nie in der Cloud gesehen: beim
+    // Überlaufen der alten Warteschlange liegen geblieben. Ohne Vormerkung würde der Abgleich sie löschen.
+    // War das Gerät mit der alten Version im Notbetrieb: dazu alles, was seither neu ist oder vom bestätigten Stand abweicht.
+    let notbetrieb=false; try{ notbetrieb=!!localStorage.getItem('bv_localModeSince'); }catch(_){}
+    for(const table of CLOUD_TABLES){
+      const bekannt=_getKnownCloudIds(table); if(!bekannt||table==='trash') continue;
+      const ids=new Set(bekannt);
+      for(const row of await all(table)){
+        const key=table+':'+row.id;
+        if(_offenMem.has(key)||schon.has(key)||_isTombstoned(table,row.id)) continue;
+        const hash=_syncHashes[key], nieOben=hash===undefined && !ids.has(row.id);
+        if(!(nieOben && (notbetrieb||_deepHasData(row))) && !(notbetrieb && hash!==undefined && hash!==_quickHash(row))) continue;
+        merken(table,row.id,'upsert');
       }
     }
-  }finally{ _bulkSyncInProgress=false; }
-  try{ localStorage.setItem(_syncQueueKey,JSON.stringify(remaining)); }catch(e){ try{localStorage.removeItem(_syncQueueKey);}catch(_){} }
-  if(givenUp.length){
-    // Dauerhaft aufgegebene Einträge sichtbar melden (bleibt stehen, bis der Nutzer/die Entwicklung
-    // das gesehen hat) – verhindert stilles Datenverlust-Gefühl UND das endlose Geflacker der Pille.
-    const detail=givenUp.map(g=>`${g.table} (${g.op}): ${g.lastError||'unbekannt'}`).join('; ');
-    _cloudErr(`${givenUp.length} Eintrag/Einträge konnten nach mehreren Versuchen nicht synchronisiert werden und wurden übersprungen: ${detail}`);
-    try{
-      const giveUpKey='bauorbit_sync_giveups';
-      const prev=JSON.parse(localStorage.getItem(giveUpKey)||'[]');
-      localStorage.setItem(giveUpKey,JSON.stringify([...prev,...givenUp].slice(-50)));
-    }catch(e){}
   }
-  if(!remaining.length && !givenUp.length) _cloudOk(); // Warteschlange komplett & dauerhaft abgearbeitet -> Fehleranzeige zurücksetzen
-  if(typeof toast==='function' && q.length && !remaining.length && !givenUp.length) toast('Synchronisiert',true);
+  if((await Promise.all(warten)).includes(false)) throw new Error('Altbestand nicht vollständig vorgemerkt');
+  await _offenTx('readwrite',st=>{ st.put(1,'altbestand'); },'meta');
+  try{ localStorage.removeItem(_syncQueueKey); localStorage.removeItem(_GIVEUP_KEY); }catch(_){}
+}
+// Für die Fehleranzeige: wie viele Vorgänge warten bzw. wurden mehrfach abgelehnt
+async function cloudOffeneVorgaenge(){
+  const l=[...((await _offenAlle())||_offenMemAlle()).values()], ab=l.filter(e=>e.attempts>=MAX_QUEUE_ATTEMPTS);
+  return { wartet:l.length-ab.length, abgelehnt:ab };
+}
+// Kein Netz, Zeitlimit, abgelaufene Sitzung oder Serverstörung: später erneut, zählt nicht als Ablehnung
+function _istVoruebergehend(e){ return !e||!e.code||/^PGRST30[0-3]$|^(08|53|57)/.test(String(e.code)); }
+let _flushSeit=0;
+async function cloudFlushQueue(){
+  const ich=(typeof CURRENT_AUTH!=='undefined' && CURRENT_AUTH) ? CURRENT_AUTH.id : null;
+  if(!cloudEnabled()||!_online||!ich) return;
+  if(_flushSeit && Date.now()-_flushSeit<120000) return; // läuft bereits
+  _flushSeit=Date.now();
+  let erledigt=0, wartet=0; const abgelehnt=[]; // neu aufgegebene Einträge
+  _bulkSyncInProgress++;
+  try{
+    // Projekte zuerst hochladen und zuletzt löschen: ohne Projekt lehnt der Server dessen Inhalt ab
+    const rang=e=>{ const i=e.table==='projects'?0:1; return e.op==='delete'?3-i:i; };
+    for(const it of [...((await _offenAlle())||_offenMemAlle()).values()].sort((a,b)=>rang(a)-rang(b))){
+      if(!_online) { wartet++; break; }
+      if(_cloudMissingTables.has(it.table)) continue; // wird nachgeholt, sobald es die Tabelle gibt
+      if(!(await _darfHochladen(it,ich))) continue; // gehört einem anderen Konto - bleibt liegen, bis dieses sich anmeldet
+      if(it.attempts>=MAX_QUEUE_ATTEMPTS){ if(Date.now()-(_offenVersucht.get(it.key)||0)<30*60*1000){ wartet++; continue; } _offenVersucht.set(it.key,Date.now()); }
+      _flushSeit=Date.now();
+      try{
+        const ok=await _nacheinander(it.key,async()=>{
+          const jetzt=(await _offenAlle()||_offenMemAlle()).get(it.key);
+          if(!jetzt||jetzt.marke!==it.marke) return null; // inzwischen erledigt oder neuer geändert
+          if(it.op==='delete'){
+            // Konto unbekannt und nichts getroffen: evtl. sieht dieses Konto die Zeile nur nicht. 30 Tage weiter versuchen.
+            if(!(await _deleteRow(it.table,it.id)) && !it.konto && Date.now()-it.ts<30*864e5) return null;
+          }else{
+            const row=await get(it.table,it.id);
+            if(row){
+              if(it.table==='projects'){
+                if(!it.konto){
+                  // Alter Eintrag ohne Konto: Eigentümer und Mitglieder gelten nach dem Stand der Cloud, sonst käme
+                  // jemand zurück, der inzwischen aus dem Projekt entfernt wurde
+                  const {data,error}=await _withTimeout(_sb.from('projects').select('*').eq('id',it.id),20000,'Projekt prüfen');
+                  if(error) throw error;
+                  if(data&&data.length){ const c=_fromRow(data[0]); row.ownerId=c.ownerId; row.members=c.members; await putLocal('projects',row); }
+                }
+                if(_eigentuemerErgaenzen(row,ich)) await putLocal('projects',row);
+              }
+              const h=_quickHash(row);
+              if(!(await _uploadRow(it.table,row))) return false; // Speicher voll
+              _syncHashes[it.key]=h; _persistSyncHashes();
+            }
+          }
+          await _offenErledigt(it.table,it.id,it.marke);
+          return true;
+        });
+        if(ok) erledigt++; else if(ok===false) wartet++;
+      }catch(e){
+        if(_isMissingTableErr(e)){ _cloudMissingTables.add(it.table); continue; }
+        wartet++;
+        if(_istVoruebergehend(e)) continue;
+        const anzahl=(it.attempts||0)+1; // vor _offenAblehnung lesen, das denselben Eintrag hochzählt
+        await _offenAblehnung(it,e.message);
+        if(anzahl===MAX_QUEUE_ATTEMPTS){ _offenVersucht.set(it.key,Date.now()); abgelehnt.push(`${it.table} (${it.op}): ${e.message||'unbekannt'}`); }
+      }
+    }
+  }finally{ _bulkSyncInProgress--; _flushSeit=0; }
+  if(abgelehnt.length) _cloudErr(`${abgelehnt.length} Eintrag/Einträge hat der Server mehrmals abgelehnt. Sie bleiben auf diesem Gerät gespeichert und werden später erneut versucht: ${abgelehnt.join('; ')}`);
+  if(erledigt && !wartet){ _cloudOk(); if(typeof toast==='function') toast('Synchronisiert',true); } // alles nachgeholt
+}
+// Projekt ohne Eigentümer (offline/im Notbetrieb angelegt) gehört dem, der es hochlädt. In Projekte mit
+// Eigentümer trägt sich NIE jemand selbst ein - Mitglied wird man nur über die Projekteinstellungen.
+function _eigentuemerErgaenzen(p,ich){
+  if(!ich||(p.ownerId&&p.ownerId!==ich)) return false;
+  const m=Array.isArray(p.members)?p.members:[];
+  if(p.ownerId===ich && m.includes(ich)) return false;
+  if(!p.ownerId && m.length && !m.includes(ich)) return false;
+  p.ownerId=ich; p.members=m.includes(ich)?m:[...m,ich];
+  return true;
 }
 
 /* ---------- Speicher-Wächter (Supabase Free: 1 GB) ----------
@@ -4683,12 +4894,14 @@ function _setKnownCloudIds(table,ids){
   try{ const all=JSON.parse(localStorage.getItem('bauorbit_known_cloud_ids')||'{}'); all[table]=ids; localStorage.setItem('bauorbit_known_cloud_ids',JSON.stringify(all)); }catch(e){}
 }
 // Lädt ALLE lokalen Datensätze in die Cloud hoch (für Geräte, die schon lokale Daten haben).
+// Vorgemerkte Änderungen lädt cloudFlushQueue() hoch. Hier geht es um Datensätze ohne Vormerkung: Änderungen aus
+// Versionen bis 1.32.
 async function cloudSyncUp(){
   _lastUploadFailures=new Set();
   if(!cloudEnabled()||typeof all!=='function') return;
   const myId = (typeof CURRENT_AUTH!=='undefined' && CURRENT_AUTH) ? CURRENT_AUTH.id : null;
   const iAmAdmin = !!(myId && CURRENT_AUTH.email && cloudIsAdmin(CURRENT_AUTH.email));
-  _bulkSyncInProgress=true;
+  _bulkSyncInProgress++;
   try{
     // Gesamtzahl vorab ermitteln, damit ein Fortschritt ("120/400") angezeigt werden kann –
     // sonst wirkt ein Gerät mit viel angesammeltem Datenbestand während des Hochladens wie
@@ -4701,13 +4914,16 @@ async function cloudSyncUp(){
     const FRESH_WINDOW_MS=10*60*1000;
     for(const table of CLOUD_TABLES){
       const knownCloudIds=_currentCloudIds[table]; // frisch in DIESER Sitzung von cloudSyncDown() abgerufen, falls vorhanden
-      for(const row of allRows[table]){
-        if(table==='projects' && myId){
-          if(!row.ownerId) row.ownerId=myId;
-          if(!Array.isArray(row.members)) row.members=[];
-          if(!row.members.includes(myId)) row.members.push(myId);
-          try{ await putLocal('projects',row); }catch(e){}
-        }
+      const offen=await _offenAlle();
+      if(!offen){ done+=allRows[table].length; blocked+=allRows[table].length; continue; } // nicht lesbar - weder hochladen noch löschen
+      const inCloudBekannt=knownCloudIds||new Set(_getKnownCloudIds(table)||[]);
+      for(const {id} of allRows[table]){
+        const key=table+':'+id;
+        if(offen.has(key)||_offenMem.has(key)){ skipped++; done++; continue; } // erledigt cloudFlushQueue()
+        const row=await get(table,id); // frisch lesen: seit Beginn des Abgleichs kann sich der Datensatz geändert haben
+        if(!row){ skipped++; done++; continue; }
+        const eigen=table==='projects' && _eigentuemerErgaenzen(row,myId);
+        if(eigen && !_offenMem.has(key)) try{ await putLocal('projects',row); }catch(e){}
         // Benutzer/Konten: Nicht-Admins dürfen laut RLS nur ihre eigene Zeile schreiben.
         // Fremde Zeilen (nur zum Anzeigen geladen) nicht hochladen – sonst roter Fehler bei jedem Abgleich.
         if((table==='users'||table==='accounts') && myId && !iAmAdmin && row.id!==myId){ skipped++; done++; continue; }
@@ -4717,11 +4933,13 @@ async function cloudSyncUp(){
         // selbst wenn er aus irgendeinem Grund lokal noch vorhanden sein sollte. Verhindert
         // zuverlässig, dass ein Gerät mit altem, nie bestätigtem lokalen Datenbestand gelöschte
         // Datensätze wiederbeleben kann.
-        if(knownCloudIds && !knownCloudIds.has(row.id)){
+        if(knownCloudIds && !knownCloudIds.has(row.id) && !((_hochgeladenUm.get(key)||0)>=_abrufUm[table])){
           const createdAt=row.createdAt?Date.parse(row.createdAt):null;
           const isFresh = createdAt && (Date.now()-createdAt)<FRESH_WINDOW_MS;
           if(!isFresh){
             blocked++; done++;
+            const jetzt=await _offenAlle();
+            if(!jetzt||jetzt.has(key)||_offenMem.has(key)) continue; // eben erst (evtl. in einem anderen Fenster) geändert
             try{ await delLocal(table,row.id); if(typeof _syncHashes!=='undefined') delete _syncHashes[table+':'+row.id]; }catch(e){}
             continue;
           }
@@ -4729,20 +4947,30 @@ async function cloudSyncUp(){
         // Unverändert seit dem letzten BESTÄTIGTEN Upload? Dann überspringen – das war die
         // Hauptursache der enormen Anfragen-Zahl: bisher wurde bei jedem Login/Neuladen der
         // GESAMTE Datenbestand erneut hochgeladen, selbst wenn sich nichts geändert hatte.
-        const key=table+':'+row.id;
         const h=(typeof _quickHash==='function')?_quickHash(row):null;
         if(h!==null && typeof _syncHashes!=='undefined' && _syncHashes[key]===h){ skipped++; done++; continue; }
+        // Ohne bestätigten Hash und ohne Vormerkung, aber in der Cloud vorhanden: stammt aus der Cloud und wurde hier
+        // nicht geändert. Hochladen würde nur einen evtl. neueren Stand eines anderen Geräts überschreiben.
+        if(!eigen && _syncHashes[key]===undefined && inCloudBekannt.has(row.id) && (table==='plans'||!_deepHasData(row))){ skipped++; done++; continue; }
         try{
-          const ok=await cloudUpsert(table,row);
+          const ok=await _nacheinander(key,async()=>_offenMem.has(key)?null:_uploadRow(table,row));
+          if(ok===null){ skipped++; done++; continue; } // inzwischen hier geändert
           if(ok && h!==null && typeof _syncHashes!=='undefined'){ _syncHashes[key]=h; if(typeof _persistSyncHashes==='function')_persistSyncHashes(); }
           if(!ok) _lastUploadFailures.add(key);
-        }catch(e){ _lastUploadFailures.add(key); }
+        }catch(e){
+          if(_isMissingTableErr(e)) _cloudMissingTables.add(table);
+          else{ console.warn('[Cloud] upsert fehlgeschlagen ('+table+'):',e.message); _cloudErr('Upload fehlgeschlagen ('+table+'): '+e.message); }
+          _lastUploadFailures.add(key);
+          // Neu, noch nie in der Cloud und nur am Netz gescheitert: vormerken, sonst gilt er nach 10 Minuten als
+          // anderswo gelöscht. Nur im eigenen Projekt, nicht für Reste eines anderen Kontos auf diesem Gerät.
+          if(_istVoruebergehend(e) && !inCloudBekannt.has(row.id) && await _darfHochladen({table,id:row.id,op:'upsert',konto:null},myId) && !_offenMem.has(key)) cloudMerken(table,row.id,'upsert');
+        }
         done++;
         if(typeof onSyncProgress==='function' && (done%reportEvery===0 || done===total)) onSyncProgress(done,total);
       }
     }
     console.log(`[Cloud] Sync-Hoch: ${done-skipped-blocked} hochgeladen, ${skipped} unverändert übersprungen, ${blocked} als "anderswo gelöscht" blockiert (von ${total} gesamt)`);
-  }finally{ _bulkSyncInProgress=false; }
+  }finally{ _bulkSyncInProgress--; }
 }
 // Holt alle Cloud-Daten und spiegelt sie lokal in IndexedDB.
 // Vorhandene lokale Datensätze mit eingebetteten Bildern werden NICHT durch
@@ -4759,18 +4987,31 @@ async function cloudSyncUp(){
 // lokalem Datenbestand konnte gelöschte Datensätze trotzdem wieder hochladen, weil es sich
 // selbst nie als "hat das schon gesehen" markiert hatte.
 let _currentCloudIds={};
+const _abrufUm={}; // Beginn des letzten Abrufs je Tabelle
 async function cloudSyncDown(){
   if(!cloudEnabled()) return;
   _currentCloudIds={};
   for(const table of CLOUD_TABLES){
+    // Vormerkungen VOR und NACH dem Abruf lesen: wird ein Datensatz genau dazwischen fertig hochgeladen,
+    // fehlt er im abgerufenen Stand, ist aber nicht mehr vorgemerkt.
+    const offenVor=await _offenAlle(), abrufSeit=Date.now();
     const rows=await cloudPullAll(table);
     if(rows===null) continue; // Abruf fehlgeschlagen – nichts anfassen, nicht als "leer" werten
     const cloudIds=new Set(rows.map(r=>r.id));
+    const offenNach=await _offenAlle();
+    // Vorgemerkt (geändert ODER gelöscht) oder seit Beginn des Abrufs hochgeladen: dieser Cloud-Stand ist dafür zu alt.
+    // _offenMem zuletzt und ohne Wartezeit vor dem Schreiben prüfen, dann kann keine Eingabe dazwischenkommen.
+    const vorgemerkt=id=>{ const k=table+':'+id; return !!(offenVor&&offenVor.has(k))||!!(offenNach&&offenNach.has(k))||_offenMem.has(k)||(_hochgeladenUm.get(k)||0)>=abrufSeit; };
     // Erster erfolgreicher Abruf einer NEU hinzugekommenen Tabelle (z.B. 'schedules' direkt nach dem
     // Ausführen des SQL): lokal bereits vorhandene Datensätze konnten noch NIE hochgeladen werden
     // (Tabelle fehlte) - sie dürfen keinesfalls als "anderswo gelöscht" gewertet und entfernt werden.
     const firstPullOptional=CLOUD_OPTIONAL_TABLES.includes(table) && _getKnownCloudIds(table)===null;
-    if(!firstPullOptional) _currentCloudIds[table]=cloudIds;
+    if(!offenVor||!offenNach){ _cloudErr('Der lokale Merkspeicher ist nicht lesbar. Es wird nichts abgeglichen, damit nichts verloren geht. Bitte die App neu starten.'); continue; }
+    if(!firstPullOptional){
+      _currentCloudIds[table]=new Set(cloudIds); _abrufUm[table]=abrufSeit;
+      // Vorgemerkte gelten als vorhanden: Werden sie gleich fertig hochgeladen, darf cloudSyncUp sie nicht löschen
+      [offenVor,offenNach].forEach(m=>m.forEach(e=>{ if(e.table===table) _currentCloudIds[table].add(e.id); }));
+    }
     for(const row of rows){
       try{
         if(typeof _isTombstoned==='function' && _isTombstoned(table,row.id)){
@@ -4779,6 +5020,7 @@ async function cloudSyncDown(){
           continue;
         }
         let local=null; try{ local=await get(table,row.id); }catch(_){}
+        if(vorgemerkt(row.id)) continue; // eigene, noch nicht hochgeladene Änderung oder Löschung hat Vorrang
         if(table==='trash'&&local) continue; // Papierkorb-Einträge sind unveränderlich – lokale Vollkopie behalten
         let rowToApply=row;
         if(local && table==='plans' && Array.isArray(row.versions)){
@@ -4813,12 +5055,13 @@ async function cloudSyncDown(){
           }
         }
         await putLocal(table,rowToApply);
+        if(table!=='acceptances' && typeof _syncHashes!=='undefined') delete _syncHashes[table+':'+row.id]; // Stand aus der Cloud, hier nicht geändert
         // Abnahmen: uebernommenen Cloud-Stand als "bestaetigt synchron" merken, sonst haelt ein spaeterer
         // Abgleich die (nur um Bild-URLs abweichende) lokale Kopie faelschlich fuer eine offene Aenderung.
         if(table==='acceptances' && typeof _quickHash==='function' && typeof _syncHashes!=='undefined'){ _syncHashes[table+':'+rowToApply.id]=_quickHash(rowToApply); }
       }catch(e){}
     }
-    if(table==='acceptances' && typeof _persistSyncHashes==='function') _persistSyncHashes();
+    if(typeof _persistSyncHashes==='function') _persistSyncHashes();
     // Verwaiste lokale Datensätze entfernen: alles, was lokal vorhanden, aber NICHT im aktuellen,
     // gerade erfolgreich abgerufenen Cloud-Stand enthalten ist UND nicht ganz frisch (erst gerade
     // eben) lokal erstellt wurde, wurde serverseitig gelöscht – wird jetzt entfernt, DAMIT ES NIE
@@ -4831,10 +5074,13 @@ async function cloudSyncDown(){
         if(cloudIds.has(local.id)) continue;
         if(table==='trash') continue; // Papierkorb nie aufgrund des Cloud-Stands lokal leeren
         if(typeof _isTombstoned==='function' && _isTombstoned(table,local.id)) continue; // schon als eigenes Löschen erfasst
+        if(vorgemerkt(local.id)) continue; // noch nicht hochgeladen – nie löschen, egal wie alt
         if(_lastUploadFailures.has(table+':'+local.id)) continue; // Upload gerade fehlgeschlagen – nicht anfassen
         const createdAt=local.createdAt?Date.parse(local.createdAt):null;
         const isFresh = createdAt && (Date.now()-createdAt)<FRESH_WINDOW_MS;
         if(isFresh) continue; // erst gerade eben lokal erstellt -> noch nicht hochgeladen, nicht anfassen
+        const jetzt=await _offenAlle(); // direkt vor dem Löschen nochmals, auch für andere Fenster
+        if(!jetzt||jetzt.has(table+':'+local.id)||vorgemerkt(local.id)) continue;
         await delLocal(table,local.id);
         if(typeof _syncHashes!=='undefined') delete _syncHashes[table+':'+local.id];
       }
@@ -4913,6 +5159,10 @@ function cloudSubscribeRealtime(onChange){
     _rtSubscribedTables.forEach(table=>{
       _rtChannel.on('postgres_changes',{event:'*',schema:'public',table},async payload=>{
         try{
+          // Eigene, noch nicht hochgeladene Änderung nicht durch den Cloud-Stand ersetzen oder löschen
+          const rid=((payload.eventType==='DELETE'?payload.old:payload.new)||{}).id, rkey=table+':'+rid;
+          const offen=await _offenAlle();
+          if(!rid||!offen||offen.has(rkey)||_offenMem.has(rkey)) return;
           if(payload.eventType==='DELETE'){
             const id=payload.old&&payload.old.id; if(id)await delLocal(table,id);
           }else{
@@ -4927,8 +5177,11 @@ function cloudSubscribeRealtime(onChange){
               if(table==='plans' && Array.isArray(rec.versions) && typeof _mergePlanVersions==='function'){
                 let local=null; try{ local=await get(table,rec.id); }catch(_){}
                 if(local) rowToApply=_mergePlanVersions(local,rec);
+                if(_offenMem.has(rkey)) return; // während des Lesens hier geändert
               }
               await putLocal(table,rowToApply);
+              const bekannt=_getKnownCloudIds(table); if(bekannt&&!bekannt.includes(rid)) _setKnownCloudIds(table,[...bekannt,rid]); // ist in der Cloud, auch wenn die App vor dem nächsten Abgleich schliesst
+              if(table!=='acceptances' && typeof _syncHashes!=='undefined'){ delete _syncHashes[rkey]; if(typeof _persistSyncHashes==='function') _persistSyncHashes(); }
               if(table==='acceptances' && typeof _quickHash==='function' && typeof _syncHashes!=='undefined'){
                 _syncHashes[table+':'+rowToApply.id]=_quickHash(rowToApply);
                 if(typeof _persistSyncHashes==='function') _persistSyncHashes();
@@ -5109,8 +5362,8 @@ let CURRENT_USER={name:'', initials:'?', email:'', role:''};
 // Sichtbare Build-Version – bei jeder Auslieferung hochzählen. Zeigt sich in der Kopfzeile und
 // auf dem Anmeldebildschirm, damit sich auf jedem Gerät sofort prüfen lässt, ob wirklich der
 // aktuelle Stand geladen wurde (statt bei "unterschiedlichem Stand"-Problemen zu raten).
-const BUILD_VERSION='2026-12-03.45';
-const APP_VERSION='1.32.0'; // Versionsnummer wie Installer/Mobile (unauffällig unten in der Seitenleiste angezeigt)
+const BUILD_VERSION='2026-12-25.46';
+const APP_VERSION='1.32.1'; // Versionsnummer wie Installer/Mobile (unauffällig unten in der Seitenleiste angezeigt)
 let CURRENT_AUTH=null; // aktueller Cloud-Login (Auth-User), null = nicht eingeloggt
 const BKP_CRB2017=[['0','Grundstück','H'],['00','Vorstudien','G'],['000','Übergangsposition','P'],['001','Grundstücksbeurteilung, Machbarkeitsstudien','P'],['002','Vermessung, Vermarkung','P'],['003','Geotechnische und weitere Gutachten','P'],['003.1','Baugrund','S'],['003.2','Grundwasser','S'],['003.3','Altlasten','S'],['003.4','Weitere Gutachten','S'],['004','Quartierplankosten, Richtplankosten','P'],['006','Umweltverträglichkeitsprüfung','P'],['009','Übriges','P'],['01','Grundstücks- bzw. Baurechtserwerb','G'],['010','Übergangsposition','P'],['011','Grundstückserwerb','P'],['012','Baurechtserwerb','P'],['013','Brandmauereinkauf','P'],['018','Sanierung Altlasten','P'],['019','Übriges','P'],['02','Nebenkosten zu Grundstücks- bzw. Baurechtserwerb','G'],['020','Übergangsposition','P'],['021','Handänderungssteuer','P'],['022','Notariatskosten','P'],['023','Grundbuchgebühren','P'],['024','Anwaltskosten, Gerichtskosten','P'],['025','Vermittlungsprovisionen','P'],['029','Übriges','P'],['03','Abfindungen, Servitute, Beiträge','G'],['030','Übergangsposition','P'],['031','Abfindungen an Mieter und Pächter','P'],['032','Inkonvenienzentschädigungen','P'],['033','Errichtung von Servituten','P'],['034','Ablösung von Servituten','P'],['035','Wirtschaftspatente','P'],['036','Beiträge Melioration','P'],['037','Beiträge Güterzusammenlegung','P'],['038','Perimeterbeiträge','P'],['039','Übriges','P'],['04','Finanzierung vor Baubeginn','G'],['040','Übergangsposition','P'],['041','Errichten von Hypotheken auf Grundstück','P'],['042','Hypothekarzinsen','P'],['043','Baurechtszinsen','P'],['044','Darlehenszinsen','P'],['045','Eigenkapitalzinsen','P'],['046','Grundstücksteuern','P'],['048','Versicherungen bis Baubeginn','P'],['049','Übriges','P'],['05','Leitungen ausserhalb Grundstück','G'],['050','Übergangsposition','P'],['051','Erdarbeiten','P'],['052','Kanalisationsleitungen','P'],['053','Elektroleitungen, Gebäudeautomation','P'],['054','Leitungen für HLK-Anlagen','P'],['055','Sanitärleitungen','P'],['056','Nebenarbeiten','P'],['059','Übriges','P'],['06','Verkehrsanlagen ausserhalb Grundstück','G'],['060','Übergangsposition','P'],['061','Strassen','P'],['062','Bahnen','P'],['063','Wasserwege','P'],['069','Übriges','P'],['09','Honorare','G'],['090','Übergangsposition','P'],['091','Architekt','P'],['092','Bauingenieur','P'],['093','Elektroingenieur','P'],['094','HLK-Ingenieur','P'],['095','Sanitäringenieur','P'],['096','Landschaftsarchitekt','P'],['097','Spezialisten 1','P'],['097.0','Geometer','S'],['097.1','Geologe, Geotechniker','S'],['098','Spezialisten 2','P'],['098.2','Bauökonom','S'],['098.6','Verkaufsaufwendungen','S'],['099','Übriges','P'],['1','Vorbereitungsarbeiten','H'],['10','Bestandsaufnahmen, Baugrunduntersuchungen','G'],['100','Übergangsposition','P'],['101','Bestandsaufnahmen','P'],['101.1','Planaufnahmen','S'],['101.2','Schadstoffuntersuchungen','S'],['101.3','Erschütterungsmessungen','S'],['101.4','Rissprotokolle','S'],['101.5','Bestandsaufnahmen Bausubstanz','S'],['101.6','Bestandsaufnahmen Gebäudetechnik','S'],['101.7','Weitere Aufnahmen','S'],['102','Baugrunduntersuchungen','P'],['103','Grundwasseruntersuchungen','P'],['104','Baugespann','P'],['109','Übriges','P'],['11','Räumungen, Terrainvorbereitungen','G'],['110','Übergangsposition','P'],['111','Rodungen','P'],['112','Rückbau','P'],['112.0','Demontagen','S'],['112.1','Abbrüche','S'],['112.2','Entsorgung spezieller Bauteile','S'],['113','Sanierung Altlasten','P'],['114','Erdbewegungen','P'],['114.0','Baustelleneinrichtung','S'],['114.1','Erdarbeiten','S'],['119','Übriges','P'],['12','Sicherungen, Provisorien','G'],['120','Übergangsposition','P'],['121','Sicherung vorhandener Anlagen','P'],['122','Provisorien','P'],['123','Unterfangungen','P'],['123.0','Baustelleneinrichtungen','S'],['123.1','Gerüste','S'],['123.2','Spezielle Unterfangungsarbeiten','S'],['123.3','Erdarbeiten','S'],['123.4','Kanalisationen','S'],['123.5','Beton- und Stahlbetonarbeiten','S'],['123.6','Mauerarbeiten','S'],['129','Übriges','P'],['13','Gemeinsame Baustelleneinrichtung','G'],['130','Übergangsposition','P'],['131','Abschrankungen','P'],['132','Zufahrten, Plätze','P'],['133','Büro Bauleitung','P'],['134','Unterkünfte, Verpflegungseinrichtungen','P'],['135','Provisorische Installationen','P'],['135.0','Kanalisationen','S'],['135.1','Elektro','S'],['135.2','HLK-Anlagen, Gebäudeautomation','S'],['135.3','Wasser','S'],['135.4','Telekommunikation','S'],['136','Kosten für Energie, Wasser und dgl.','P'],['137','Provisorische Abschlüsse und Abdeckungen','P'],['138','Sortierung Bauabfälle','P'],['139','Übriges','P'],['14','Anpassungen an bestehenden Bauten','G'],['140','Übergangsposition','P'],['141','Terraingestaltung, Rohbau 1','P'],['141.0','Erdarbeiten','S'],['141.1','Baumeisterarbeiten','S'],['141.2','Montagebau in Beton, vorgefertigtem Mauerwerk','S'],['141.3','Montagebau in Stahl','S'],['141.4','Montagebau in Holz','S'],['141.5','Montagebau als Leichtkonstruktion','S'],['141.6','Natur- und Kunststeinarbeiten','S'],['142','Rohbau 2','P'],['142.1','Fenster, Aussentüren, Tore','S'],['142.2','Spenglerarbeiten','S'],['142.3','Blitzschutzinstallationen','S'],['142.4','Bedachungsarbeiten','S'],['142.5','Spezielle Dichtungen und Dämmungen','S'],['142.6','Fassadenputze','S'],['142.7','Äussere Oberflächenbehandlungen','S'],['142.8','Äussere Abschlüsse, Sonnenschutzanlagen','S'],['143','Elektroanlagen','P'],['144','HLK-Anlagen, Gebäudeautomation','P'],['145','Sanitäranlagen','P'],['146','Transportanlagen, Lageranlagen','P'],['147','Ausbau 1','P'],['147.1','Gipserarbeiten','S'],['147.2','Metallbauarbeiten','S'],['147.3','Schreinerarbeiten','S'],['147.4','Innere Spezialverglasungen','S'],['147.5','Schliessanlagen','S'],['147.6','Innere Abschlüsse','S'],['147.7','Elementwände','S'],['148','Ausbau 2','P'],['148.1','Bodenbeläge','S'],['148.2','Wandbeläge, Wandbekleidungen','S'],['148.3','Deckenbekleidungen','S'],['148.4','Hafnerarbeiten','S'],['148.5','Innere Oberflächenbehandlungen','S'],['148.6','Bautrocknung','S'],['148.7','Baureinigung','S'],['148.8','Gärtnerarbeiten','S'],['149','Übriges','P'],['15','Anpassungen an bestehenden Erschliessungsanlagen','G'],['150','Übergangsposition','P'],['151','Erdarbeiten','P'],['152','Kanalisationsleitungen','P'],['153','Elektroleitungen, Gebäudeautomation','P'],['154','Leitungen für HLK-Anlagen','P'],['155','Sanitärleitungen','P'],['156','Nebenarbeiten','P'],['159','Übriges','P'],['16','Anpassungen an bestehenden Verkehrsanlagen','G'],['160','Übergangsposition','P'],['161','Strassen','P'],['162','Bahnen','P'],['163','Wasserwege','P'],['169','Übriges','P'],['17','Spezialtiefbau','G'],['170','Übergangsposition','P'],['171','Pfähle','P'],['172','Baugrubenabschlüsse','P'],['173','Aussteifungen','P'],['174','Anker','P'],['175','Grundwasserabdichtungen','P'],['176','Wasserhaltung','P'],['176.0','Offene Wasserhaltung','S'],['176.1','Grundwasserabsenkungen','S'],['177','Baugrundverbesserungen','P'],['178','Nebenarbeiten','P'],['179','Übriges','P'],['19','Honorare','G'],['190','Übergangsposition','P'],['191','Architekt','P'],['192','Bauingenieur','P'],['193','Elektroingenieur','P'],['194','HLK-Ingenieur','P'],['195','Sanitäringenieur','P'],['196','Landschaftsarchitekt','P'],['197','Spezialisten 1','P'],['197.0','Geometer','S'],['197.1','Geologe, Geotechniker','S'],['197.2','Fachkoordinator','S'],['197.6','Gebäudeautomationsingenieur','S'],['198','Spezialisten 2','P'],['198.2','Bauökonom','S'],['198.5','Brandschutzingenieur','S'],['199','Übriges','P'],['2','Gebäude','H'],['20','Baugrube','G'],['200','Übergangsposition','P'],['201','Baugrubenaushub','P'],['201.0','Baustelleneinrichtung','S'],['201.1','Erdarbeiten','S'],['201.2','Kontaminiertes Material','S'],['209','Übriges','P'],['21','Rohbau 1','G'],['210','Übergangsposition','P'],['211','Baumeisterarbeiten','P'],['211.0','Baustelleneinrichtung','S'],['211.1','Gerüste','S'],['211.3','Baumeisteraushub','S'],['211.4','Kanalisationen im Gebäude','S'],['211.5','Beton- und Stahlbetonarbeiten','S'],['211.6','Mauerarbeiten','S'],['211.7','Instandsetzungsarbeiten','S'],['211.8','Witterungsbedingte Massnahmen','S'],['212','Montagebau in Beton, vorgefertigtem Mauerwerk','P'],['212.0','Baustelleneinrichtung','S'],['212.1','Gerüste','S'],['212.2','Elemente aus Beton','S'],['212.3','Elemente aus vorgefertigtem Mauerwerk','S'],['212.4','Elemente aus Porenbeton','S'],['213','Montagebau in Stahl','P'],['213.0','Baustelleneinrichtung','S'],['213.1','Gerüste','S'],['213.2','Stahlkonstruktionen','S'],['213.5','Äussere Bekleidungen','S'],['214','Montagebau in Holz','P'],['214.0','Baustelleneinrichtung','S'],['214.1','Zimmerarbeiten','S'],['214.2','Ingenieurholzbau','S'],['214.3','Holzelementbau','S'],['214.4','Äussere Bekleidungen, Gesimse, Treppen','S'],['214.5','Gerüste','S'],['214.6','Geneigte Dächer, Unterkonstruktionen','S'],['215','Montagebau als Leichtkonstruktion','P'],['215.0','Baustelleneinrichtung','S'],['215.1','Gerüste','S'],['215.2','Fassadenbau','S'],['215.4','Traggerippe','S'],['215.5','Äussere Bekleidungen','S'],['216','Natur- und Kunststeinarbeiten','P'],['216.0','Natursteinarbeiten','S'],['216.1','Kunststeinarbeiten','S'],['217','Schutzraumabschlüsse','P'],['219','Übriges','P'],['22','Rohbau 2','G'],['220','Übergangsposition','P'],['221','Fenster, Aussentüren, Tore','P'],['221.0','Fenster aus Holz-Metall','S'],['221.1','Fenster aus Holz','S'],['221.2','Fenster aus Kunststoff','S'],['221.3','Fenster aus Stahl','S'],['221.4','Fenster aus Aluminium','S'],['221.5','Aussentüren, Tore aus Holz','S'],['221.6','Aussentüren, Tore aus Metall','S'],['221.7','Schaufensteranlagen','S'],['221.8','Spezielle äussere lichtdurchlässige Bauteile','S'],['221.9','Metallbaufertigteile','S'],['222','Spenglerarbeiten','P'],['223','Bedachungsarbeiten','P'],['224','Deckungen','P'],['224.0','Deckungen geneigte Dächer','S'],['224.1','Dichtungsbeläge Flachdächer','S'],['224.2','Glaseinbauten in geneigten Dächern','S'],['224.3','Gerüste','S'],['224.4','Spezielle Dichtungen und Dämmungen','S'],['225','Fugendichtungen','P'],['225.0','Fugendichtungen','S'],['225.1','Spezielle Dämmungen','S'],['225.2','Spezielle Feuchtigkeitsabdichtungen','S'],['225.3','Brandschutzbekleidungen und dgl.','S'],['225.4','Fassadenputze','S'],['226','Gerüste','P'],['226.0','Aussenputze','S'],['226.1','Verputzte Aussenwärmedämmungen','S'],['226.2','Äussere Oberflächenbehandlungen','S'],['227','Äussere Oberflächenbehandlungen','P'],['227.0','Gerüste','S'],['227.1','Äussere Malerarbeiten','S'],['227.2','Äussere Holzschutzarbeiten','S'],['227.3','Äussere Holzbehandlungsarbeiten','S'],['228','Äussere Abschlüsse, Sonnenschutzanlagen','P'],['228.0','Fenster- und Fenstertürläden','S'],['228.1','Rollläden','S'],['228.2','Lamellenstoren (Raffstoren)','S'],['228.3','Markisen','S'],['228.4','Blendschutzanlagen','S'],['228.5','Insektenschutz','S'],['228.6','Äussere bewegliche Gitterabschlüsse','S'],['229','Übriges','P'],['23','Elektroanlagen','G'],['230','Übergangsposition','P'],['231','Starkstromanlagen','P'],['231.0','Netzersatzanlagen','S'],['231.1','Hoch- und Mittelspannungsanlagen','S'],['231.2','Schaltgerätekombinationen','S'],['231.3','Blindstromkompensations-Anlagen','S'],['231.4','Sicherheitsanlagen','S'],['231.5','Energieerzeugungsanlagen','S'],['231.9','Übriges','S'],['232','Starkstrominstallationen','P'],['232.0','Erschliessungen','S'],['232.1','Erdungen und Schutzpotenzialausgleich','S'],['232.2','Rohranlagen','S'],['232.3','Installationssysteme','S'],['232.4','Haupt- und Steigleitungen','S'],['232.5','Lichtinstallationen','S'],['232.6','Kraftinstallationen','S'],['232.7','HLKS-Installationen','S'],['232.9','Übriges','S'],['233','Leuchten und Lampen','P'],['233.0','Lieferung','S'],['233.1','Montage','S'],['234','Elektrogeräte','P'],['235','Schwachstromanlagen','P'],['235.0','Telekommunikationsanlagen','S'],['235.1','Radio- und Fernsehanlagen','S'],['235.2','Multimediaanlagen','S'],['235.3','Informatikanlagen','S'],['235.4','Kommunikationsanlagen','S'],['235.8','Sicherheitsanlagen','S'],['235.9','Übriges','S'],['236','Schwachstrominstallationen','P'],['236.1','Installationen zu Telekommunikationsanlagen','S'],['236.2','Radio- und Fernsehanlagen','S'],['236.3','Multimedia-Installationen','S'],['236.4','UKV-Installationen','S'],['236.5','Installationen zu Kommunikationsanlagen','S'],['236.6','Audio-, Video- und Uhreninstallationen','S'],['236.7','Sicherheitsinstallationen','S'],['236.8','Brandschutzinstallationen','S'],['236.9','Übriges','S'],['237','Gebäudeautomations-Installationen','P'],['238','Provisorische Installationen','P'],['239','Übriges','P'],['24','HLK-Anlagen, Gebäudeautomation','G'],['240','Übergangsposition','P'],['242','Heizungsanlagen','P'],['242.0','Apparate','S'],['242.1','Leitungen','S'],['242.2','Armaturen, Instrumente','S'],['242.3','Regelung','S'],['242.4','Schaltgerätekombinationen','S'],['242.5','Transport, Montage','S'],['242.6','Dämmungen','S'],['242.7','Unternehmerdienstleistungen','S'],['244','Lufttechnische Anlagen','P'],['244.0','Apparate','S'],['244.1','Leitungen','S'],['244.2','Armaturen, Instrumente','S'],['244.3','Regelung','S'],['244.4','Schaltgerätekombinationen','S'],['244.5','Transport, Montage','S'],['244.6','Dämmungen','S'],['244.7','Unternehmerdienstleistungen','S'],['245','Rauch- und Wärmeabzugsanlagen','P'],['245.0','Apparate','S'],['245.1','Leitungen','S'],['245.2','Armaturen, Instrumente','S'],['245.3','Regelung','S'],['245.4','Schaltgerätekombinationen','S'],['245.5','Transport, Montage','S'],['245.6','Dämmungen','S'],['245.7','Unternehmerdienstleistungen','S'],['246','Kälteanlagen','P'],['246.0','Apparate','S'],['246.1','Leitungen','S'],['246.2','Armaturen, Instrumente','S'],['246.3','Regelung','S'],['246.4','Schaltgerätekombinationen','S'],['246.5','Transport, Montage','S'],['246.6','Dämmungen','S'],['246.7','Unternehmerdienstleistungen','S'],['247','Spezialanlagen','P'],['247.4','Schutzraumbelüftungen','S'],['247.5','Thermische Solaranlagen','S'],['247.6','Spezielle Energieerzeugung','S'],['247.7','Staubsaugeranlagen','S'],['248','Gebäudeautomation','P'],['248.1','Managementebene','S'],['248.2','Automationsebene','S'],['248.3','Feldebene','S'],['248.4','Raumautomation','S'],['248.5','Automationsnetzwerk','S'],['248.6','Schaltgerätekombinationen','S'],['248.7','Integration','S'],['249','Übriges','P'],['25','Sanitäranlagen','G'],['250','Übergangsposition','P'],['251','Allgemeine Sanitärapparate','P'],['251.0','Lieferung','S'],['251.1','Montage','S'],['252','Spezielle Sanitärapparate','P'],['252.0','Lieferung','S'],['252.1','Montage','S'],['253','Versorgungs- und Entsorgungsapparate','P'],['253.0','Wassernachbehandlung','S'],['253.1','Wassererwärmer','S'],['253.2','Abwasserhebeanlagen','S'],['253.3','Druckluftzeuger','S'],['253.6','Thermische Solaranlagen','S'],['254','Sanitärleitungen','P'],['254.1','Kaltwasserleitungen','S'],['254.2','Warmwasserleitungen','S'],['254.3','Drucklufttleitungen','S'],['254.4','Gasleitungen','S'],['254.5','Löschleitungen','S'],['254.6','Leitungen für thermische Solaranlagen','S'],['254.7','Schmutzwasserleitungen','S'],['254.8','Regenwasserleitungen','S'],['254.9','Grundleitungen','S'],['255','Dämmungen','P'],['256','Sanitärinstallationselemente','P'],['256.0','Lieferung','S'],['256.1','Montage','S'],['257','Löschanlagen','P'],['257.1','Sprinkleranlagen','S'],['257.2','Feuerlöschposten','S'],['258','Kücheneinrichtungen','P'],['259','Übriges','P'],['26','Transportanlagen, Lageranlagen','G'],['260','Übergangsposition','P'],['261','Aufzüge','P'],['262','Fahrtreppen, Fahrstei ge','P'],['263','Fassadenreinigungsanlagen','P'],['264','Sonstige Förderanlagen','P'],['265','Hebeeinrichtungen','P'],['266','Parkieranlagen','P'],['269','Übriges','P'],['27','Ausbau 1','G'],['270','Übergangsposition','P'],['271','Gipserarbeiten','P'],['271.0','Innenputze','S'],['271.1','Trockenbauarbeiten','S'],['271.2','Gerüste','S'],['272','Metallbauarbeiten','P'],['272.0','Innentüren aus Metall','S'],['272.1','Metallbaufertigteile','S'],['272.2','Allgemeine Metallbauarbeiten','S'],['272.3','Innere Verglasungen','S'],['272.4','Schutzraumteile','S'],['273','Schreinerarbeiten','P'],['273.0','Innentüren','S'],['273.1','Wandschränke, Gestelle und dgl.','S'],['273.2','Innere Verglasungen','S'],['273.3','Allgemeine Schreinerarbeiten','S'],['274','Innere Spezialverglasungen','P'],['275','Schliessanlagen','P'],['276','Innere Abschlüsse','P'],['276.0','Verdunkelungseinrichtungen','S'],['276.1','Innere bewegliche Gitterabschlüsse','S'],['276.2','Vorhangsysteme','S'],['277','Elementwände','P'],['277.0','Versetzbare Elementwände','S'],['277.1','Schiebe- und Faltwände','S'],['277.2','Fest stehende Elementwände','S'],['278','Beschriftungen, Markierungen, Signaletik','P'],['279','Übriges','P'],['28','Ausbau 2','G'],['280','Übergangsposition','P'],['281','Bodenbeläge','P'],['281.0','Estriche (Unterlagsböden)','S'],['281.1','Fugenlose Bodenbeläge','S'],['281.2','Bodenbeläge aus Kunststoffen, Textilien und dgl.','S'],['281.4','Bodenbeläge aus Naturstein','S'],['281.5','Bodenbeläge aus Kunststein','S'],['281.6','Bodenbeläge aus Holz','S'],['281.7','Bodenbeläge aus Platten','S'],['281.8','Doppelböden','S'],['281.9','Sockel','S'],['282','Wandbeläge, Wandbekleidungen','P'],['282.0','Fugenlose Wandbeläge','S'],['282.1','Tapeziererarbeiten','S'],['282.2','Wandbekleidungen aus Naturstein','S'],['282.3','Wandbekleidungen aus Kunststein','S'],['282.4','Wandbeläge aus Platten','S'],['282.5','Wandbekleidungen aus Holz und Holzwerkstoffen','S'],['282.6','Wandbekleidungen aus Kunststoffen, Textilien und dgl.','S'],['282.7','Gerüste','S'],['283','Deckenbekleidungen','P'],['283.0','Gerüste','S'],['283.1','Deckenbekleidungen aus Metall','S'],['283.2','Deckenbekleidungen aus Gips','S'],['283.3','Deckenbekleidungen aus Mineralfasern','S'],['283.4','Deckenbekleidungen aus Holz und Holzwerkstoffen','S'],['283.5','Deckenbekleidungen aus Kunststoffen, Textilien und dgl.','S'],['284','Hafnerarbeiten','P'],['285','Innere Oberflächenbehandlungen','P'],['285.0','Gerüste','S'],['285.1','Innere Malerarbeiten','S'],['285.2','Innere Holzschutzarbeiten','S'],['285.3','Innere Holzbehandlungsarbeiten','S'],['286','Bautrocknung','P'],['287','Baureinigung','P'],['288','Gärtnerarbeiten (Gebäude)','P'],['289','Übriges','P'],['29','Honorare','G'],['290','Übergangsposition','P'],['291','Architekt','P'],['292','Bauingenieur','P'],['293','Elektroingenieur','P'],['294','HLK-Ingenieur','P'],['295','Sanitäringenieur','P'],['296','Landschaftsarchitekt','P'],['297','Spezialisten 1','P'],['297.0','Geometer','S'],['297.1','Geologe, Geotechniker','S'],['297.2','Innenarchitekt','S'],['297.3','Bauphysiker','S'],['297.4','Akustiker','S'],['297.5','Fachkoordinator','S'],['297.6','Gebäudeautomationsingenieur','S'],['297.7','Fassadeningenieur','S'],['298','Spezialisten 2','P'],['298.2','Bauökonom','S'],['298.3','Prüfingenieur','S'],['298.4','Umweltingenieur','S'],['298.5','Brandschutzingenieur','S'],['299','Übriges','P'],['3','Betriebseinrichtungen','H'],['30','Baugrube','G'],['300','Übergangsposition','P'],['301','Baugruben aushub','P'],['309','Übriges','P'],['31','Rohbau 1','G'],['311','Baumeisterarbeiten','P'],['312','Montagebau in Beton, vorgefertigtem Mauerwerk','P'],['313','Montagebau in Stahl','P'],['314','Montagebau in Holz','P'],['315','Montagebau als Leichtkonstruktion','P'],['316','Natur- und Kunststeinarbeiten','P'],['317','Schutzraumabschlüsse','P'],['319','Übriges','P'],['32','Rohbau 2','G'],['320','Übergangsposition','P'],['321','Fenster, Aussentüren, Tore','P'],['322','Spenglerarbeiten','P'],['323','Blitzschutzanlagen','P'],['324','Bedachungsarbeiten','P'],['325','Spezielle Dichtungen und Dämmungen','P'],['326','Fassadenputze','P'],['327','Äussere Oberflächenbehandlungen','P'],['328','Äussere Abschlüsse, Sonnenschutzanlagen','P'],['329','Übriges','P'],['33','Elektroanlagen','G'],['330','Übergangsposition','P'],['331','Starkstromapparate','P'],['332','Starkstrominstallationen','P'],['333','Leuchten und Lampen','P'],['334','Elektrogeräte','P'],['335','Schwachstromapparate','P'],['336','Schwachstrominstallationen','P'],['337','Gebäudeautomations-Installationen','P'],['338','Provisorische Installationen','P'],['339','Übriges','P'],['34','HLK-Anlagen, Gebäudeautomation','G'],['340','Übergangsposition','P'],['342','Heizungsanlagen','P'],['344','Lufttechnische Anlagen','P'],['345','Rauch- und Wärmeabzugsanlagen','P'],['346','Kälteanlagen','P'],['347','Spezialanlagen','P'],['348','Gebäudeautomation','P'],['349','Übriges','P'],['35','Sanitäranlagen','G'],['350','Übergangsposition','P'],['351','Allgemeine Sanitärapparate','P'],['351.0','Lieferung','S'],['351.1','Montage','S'],['352','Spezielle Sanitärapparate','P'],['352.0','Lieferung','S'],['352.1','Montage','S'],['353','Versorgungs- und Entsorgungsapparate','P'],['353.0','Wassernachbehandlung','S'],['353.1','Wassererwärmer','S'],['353.2','Abwasserhebeanlagen','S'],['353.3','Druckluftzeuger','S'],['353.6','Thermische Solaranlagen','S'],['354','Sanitärleitungen','P'],['354.1','Kaltwasserleitungen','S'],['354.2','Warmwasserleitungen','S'],['354.3','Drucklufttleitungen','S'],['354.4','Gasleitungen','S'],['354.5','Löschleitungen','S'],['354.6','Leitungen für thermische Solaranlagen','S'],['354.7','Schmutzwasserleitungen','S'],['354.8','Regenwasserleitungen','S'],['354.9','Grundleitungen','S'],['355','Dämmungen','P'],['356','Sanitärinstallationselemente','P'],['356.0','Lieferung','S'],['356.1','Montage','S'],['357','Löschanlagen','P'],['357.1','Sprinkleranlagen','S'],['357.2','Feuerlöschposten','S'],['358','Kücheneinrichtungen','P'],['359','Übriges','P'],['36','Transportanlagen, Lageranlagen','G'],['360','Übergangsposition','P'],['361','Aufzüge','P'],['362','Fahrtreppen, Fahrstei ge','P'],['364','Sonstige Förderanlagen','P'],['365','Hebeeinrichtungen','P'],['366','Parkieranlagen','P'],['369','Übriges','P'],['37','Ausbau 1','G'],['370','Übergangsposition','P'],['371','Gipserarbeiten','P'],['372','Metallbauarbeiten','P'],['373','Schreinerarbeiten','P'],['374','Innere Spezialverglasungen','P'],['375','Schliessanlagen','P'],['376','Innere Abschlüsse','P'],['377','Elementwände','P'],['378','Beschriftungen, Markierungen, Signaletik','P'],['379','Übriges','P'],['38','Ausbau 2','G'],['380','Übergangsposition','P'],['381','Bodenbeläge','P'],['382','Wandbeläge, Wandbekleidungen','P'],['383','Deckenbekleidungen','P'],['384','Hafnerarbeiten','P'],['385','Innere Oberflächenbehandlungen','P'],['386','Bautrocknung','P'],['387','Baureinigung','P'],['39','Honorare','G'],['390','Übergangsposition','P'],['391','Architekt','P'],['392','Bauingenieur','P'],['393','Elektroingenieur','P'],['394','HLK-Ingenieur','P'],['395','Sanitäringenieur','P'],['396','Landschaftsarchitekt','P'],['397','Spezialisten 1','P'],['397.0','Geometer','S'],['397.1','Geologe, Geotechniker','S'],['397.2','Innenarchitekt','S'],['397.3','Bauphysiker','S'],['397.4','Akustiker','S'],['397.5','Fachkoordinator','S'],['397.6','Gebäudeautomationsingenieur','S'],['397.7','Fassadeningenieur','S'],['398','Spezialisten 2','P'],['398.2','Bauökonom','S'],['398.3','Prüfingenieur','S'],['398.4','Umweltingenieur','S'],['398.5','Brandschutzingenieur','S'],['399','Übriges','P'],['4','Umgebung','H'],['40','Terraingestaltung','G'],['400','Übergangsposition','P'],['401','Erdbewegungen','P'],['401.0','Baustelleneinrichtung','S'],['401.1','Erdarbeiten','S'],['409','Übriges','P'],['41','Rohbau- und Ausbauarbeiten','G'],['410','Übergangsposition','P'],['411','Baumeisterarbeiten','P'],['411.0','Baustelleneinrichtung','S'],['411.1','Gerüste','S'],['411.2','Böschungs- und Uferverbaungen','S'],['411.3','Baumeisteraushub','S'],['411.4','Kanalisationen ausserhalb Gebäude','S'],['411.5','Beton- und Stahlbetonarbeiten','S'],['411.6','Maurerarbeiten','S'],['411.7','Instandsetzungsarbeiten','S'],['411.8','Witterungsbedingte Massnahmen','S'],['413','Übriger Rohbau 1','P'],['413.2','Montagebau in Beton, vorgefertigtem Mauerwerk','S'],['413.3','Montagebau in Stahl','S'],['413.4','Montagebau in Holz','S'],['413.5','Montagebau als Leichtkonstruktion','S'],['413.6','Natur- und Kunststeinarbeiten','S'],['414','Rohbau 2','P'],['414.1','Fenster, Aussentüren, Tore','S'],['414.2','Spenglerarbeiten','S'],['414.3','Blitzschutzanlagen','S'],['414.4','Bedachungsarbeiten','S'],['414.5','Spezielle Dichtungen und Dämmungen','S'],['414.6','Fassadenputze','S'],['414.7','Äussere Oberflächenbehandlungen','S'],['414.8','Äussere Abschlüsse, Sonnenschutzanlagen','S'],['414.9','Arealabschlüsse','S'],['415','Ausbau 1','P'],['416','Ausbau 2','P'],['419','Übriges','P'],['42','Gartenanlagen','G'],['420','Übergangsposition','P'],['421','Gärtnerarbeiten','P'],['422','Einfriedungen','P'],['423','Ausstattungen, Geräte','P'],['424','Spiel- und Sportplätze','P'],['425','Stützmauern','P'],['429','Übriges','P'],['44','Installationen','G'],['440','Übergangsposition','P'],['442','Elektroanlagen','P'],['443','HLK-Anlagen, Gebäudeautomation','P'],['444','Sanitäranlagen','P'],['446','Transportanlagen','P'],['449','Übriges','P'],['45','Leitungen innerhalb Grundstück','G'],['450','Übergangsposition','P'],['452','Kanalisationsleitungen','P'],['453','Elektroleitungen, Gebäudeautomation','P'],['454','Leitungen für HLK-Anlagen','P'],['455','Sanitärleitungen','P'],['456','Nebenarbeiten','P'],['459','Übriges','P'],['46','Trassenbauten','G'],['460','Übergangsposition','P'],['461','Erd- und Unterbau','P'],['463','Oberbau','P'],['464','Entwässerung','P'],['465','Werkleitungen und Kanalisationen','P'],['468','Ausbau','P'],['47','Kunstbauten','G'],['470','Übergangsposition','P'],['471','Baugrube','P'],['472','Tragkonstruktionen','P'],['473','Oberbau','P'],['474','Entwässerung','P'],['475','Werkleitungen und Kanalisationen','P'],['477','Transportanlagen','P'],['478','Ausbau','P'],['48','Untertagbauten','G'],['480','Übergangsposition','P'],['481','Vortrieb','P'],['482','Auskleidungen, Gewölbe','P'],['483','Oberbau','P'],['484','Entwässerung und Wasserversorgung','P'],['485','Werkleitungen und Kanalisationen','P'],['487','Transportanlagen','P'],['488','Ausbau','P'],['49','Honorare','G'],['490','Übergangsposition','P'],['491','Architekt','P'],['492','Bauingenieur','P'],['493','Elektroingenieur','P'],['494','HLK-Ingenieur','P'],['495','Sanitäringenieur','P'],['496','Landschaftsarchitekt','P'],['497','Spezialisten 1','P'],['497.1','Geologie, Geotechniker','S'],['497.2','Innenarchitekt','S'],['497.3','Bauphysiker','S'],['497.4','Akustiker','S'],['497.5','Fachkoordinator','S'],['498','Spezialisten 2','P'],['498.2','Bauökonom','S'],['498.4','Umweltingenieur','S'],['499','Übriges','P'],['5','Baunebenkosten','H'],['50','Wettbewerbskosten','G'],['500','Übergangsposition','P'],['501','Wettbewerbe','P'],['509','Übriges','P'],['51','Bewilligungen, Gebühren','G'],['510','Übergangsposition','P'],['511','Bewilligungen, Gebühren','P'],['512','Anschlussgebühren','P'],['512.0','Kanalisation','S'],['512.1','Elektrizität','S'],['512.2','Kommunikation','S'],['512.3','Gas','S'],['512.4','Wasser','S'],['512.5','Fernheizung','S'],['512.6','Radio, Fernsehen','S'],['519','Übriges','P'],['52','Dokumentation und Präsentation','G'],['520','Übergangsposition','P'],['521','Muster, Materialprüfungen','P'],['521.0','Muster','S'],['521.1','Materialprüfungen','S'],['522','Modelle','P'],['523','Fotos','P'],['524','Vervielfältigungen, Plandokumente','P'],['525','Dokumentation','P'],['529','Übriges','P'],['53','Versicherungen','G'],['530','Übergangsposition','P'],['531','Bauzeitversicherungen','P'],['532','Spezialversicherungen','P'],['533','Selbstbehalt in Schadenfällen während der Bauzeit','P'],['539','Übriges','P'],['54','Finanzierung ab Baubeginn','G'],['540','Übergangsposition','P'],['541','Errichten von Hypotheken auf','P'],['543','Baukreditzinsen, Bankspesen','P'],['544','Baurechtszinsen','P'],['545','Eigenkapitalzinsen','P'],['546','Liegenschaftssteuer während der Bauzeit','P'],['548','Rückvergütungen','P'],['549','Übriges','P'],['55','Bauherrenleistungen','G'],['550','Übergangsposition','P'],['557','Betriebsplanung','P'],['558','Projektleitung, Projektbegleitung','P'],['559','Übriges','P'],['56','Übrige Baunebenkosten','G'],['560','Übergangsposition','P'],['561','Bewachung durch Dritte','P'],['562','Entschädigungen, Nutzerkosten, Ersatzabgaben','P'],['562.1','Nachbar- und Mieterentschädigungen','S'],['562.2','Einkauf Schutzraum','S'],['562.3','Ersatzabgabe Parkplätze','S'],['562.9','Übriges','S'],['563','Miete von fremdem Grund','P'],['564','Gutachten','P'],['565','Reisespesen','P'],['566','Grundsteinlegung, Aufrichte, Einweihung','P'],['567','Anwaltskosten, Gerichtskosten','P'],['568','Baureklame','P'],['569','Übriges','P'],['57','Mehrwertsteuer (MWST)','G'],['570','Übergangsposition (MWST)','P'],['571','Grundstück (MWST)','P'],['572','Vorbereitungsarbeiten (MWST)','P'],['573','Gebäude (MWST)','P'],['574','Betriebseinrichtungen (MWST)','P'],['575','Umgebung (MWST)','P'],['576','Baunebenkosten (MWST)','P'],['579','Ausstattung (MWST)','P'],['58','Rückstellungen und Reserven','G'],['580','Übergangsposition','P'],['581','Rückstellungen für zu erwartende Kosten','P'],['582','Rückstellungen für Teuerung','P'],['583','Reserven für Unvorhergesehenes','P'],['589','Übriges','P'],['59','Übergangskonten für Honorare','G'],['590','Übergangsposition','P'],['598','Spezialisten','P'],['598.0','Bauherrenberater','S'],['598.1','FM-Berater','S'],['598.6','Verkaufsaufwendungen','S'],['599','Übriges','P'],['6','Reserve','H'],['7','Reserve','H'],['8','Reserve','H'],['9','Ausstattung','H'],['90','Möbel','G'],['900','Übergangsposition','P'],['902','Garderobeneinrichtungen, Gestelle und dgl.','P'],['908','Sporteinrichtungen','P'],['909','Übriges','P'],['91','Beleuchtungskörper','G'],['910','Übergangsposition','P'],['919','Übriges','P'],['92','Textilien','G'],['920','Übergangsposition','P'],['921','Vorhänge und Innendekorationsarbeiten','P'],['929','Übriges','P'],['93','Geräte, Apparate','G'],['930','Übergangsposition','P'],['939','Übriges','P'],['94','Kleininventar','G'],['940','Übergangsposition','P'],['949','Übriges','P'],['96','Transportmittel','G'],['960','Übergangsposition','P'],['969','Übriges','P'],['97','Verbrauchsmaterial','G'],['970','Übergangsposition','P'],['979','Übriges','P'],['98','Kunst am Bau','G'],['980','Übergangsposition','P'],['989','Übriges','P'],['99','Honorare','G'],['990','Übergangsposition','P'],['991','Architekt','P'],['992','Bauingenieur','P'],['993','Elektroingenieur','P'],['994','HLK-Ingenieur','P'],['995','Sanitäringenieur','P'],['996','Landschaftsarchitekt','P'],['997','Spezialisten 1','P'],['997.0','Geometer','S'],['997.2','Innenarchitekt','S'],['997.3','Bauphysiker','S'],['997.4','Akustiker','S'],['998','Spezialisten 2','P'],['998.2','Bauökonom','S'],['999','Übriges','P']];
 // BKP_CRB2017: [Nummer, Bezeichnung, Ebene] – Ebene: H=Hauptgruppe, G=Gruppe, P=Position, S=Sub-Position.
@@ -5227,13 +5480,11 @@ function _persistSyncHashes(){
 }
 function _quickHash(o){ try{const s=JSON.stringify(o);let h=0;for(let i=0;i<s.length;i++){h=(h*31+s.charCodeAt(i))|0;}return h+':'+s.length;}catch(e){return Math.random();} }
 function put(s,o){
+  // Vor dem Speichern vormerken: so kann kein gleichzeitiger Abgleich die Änderung überschreiben oder verlieren
+  const key=s+':'+o.id, h=SYNC_STORES.includes(s)?_quickHash(o):null;
+  const marke=(h!==null && typeof cloudMerken==='function' && (_syncHashes[key]!==h || _offenMem.has(key))) ? cloudMerken(s,o.id,'upsert') : null;
   return putLocal(s,o).then(saved=>{
-    if(SYNC_STORES.includes(s) && typeof cloudUpsert==='function'){
-      const key=s+':'+saved.id, h=_quickHash(saved);
-      if(_syncHashes[key]!==h){
-        cloudUpsert(s,saved).then(ok=>{ if(ok!==false){ _syncHashes[key]=h; _persistSyncHashes(); } }); // Hash erst nach BESTÄTIGTEM Erfolg festhalten
-      }
-    }
+    if(marke) cloudUpsert(s,saved,marke).then(ok=>{ if(ok){ _syncHashes[key]=h; _persistSyncHashes(); } }); // Hash erst nach BESTÄTIGTEM Erfolg festhalten
     return saved;
   });
 }
@@ -5295,7 +5546,11 @@ async function _trashPurge(){
     for(const e of L){ if(Date.parse(e.deletedAt||0)<lim){ if(e.storagePath&&typeof cloudDeleteFile==='function') await cloudDeleteFile(e.storagePath); await del('trash',e.id); } } }catch(e){}
 }
 function del(s,id){
-  return _trashCapture(s,id).catch(()=>{}).then(()=>delLocal(s,id)).then(r=>{
+  let marke=null;
+  return _trashCapture(s,id).catch(()=>{}).then(()=>{
+    if(SYNC_STORES.includes(s) && typeof cloudMerken==='function') marke=cloudMerken(s,id,'delete');
+    return delLocal(s,id);
+  }).then(r=>{
     delete _syncHashes[s+':'+id];
     if(SYNC_STORES.includes(s)){
       _tombstoneAdd(s,id); // verhindert, dass ein noch nicht durchgekommenes Löschen den Datensatz beim nächsten Sync "zurückholt"
@@ -5303,7 +5558,7 @@ function del(s,id){
       // Cloud-Antwort warten. Ein Fehlschlag wird trotzdem zuverlässig sichtbar gemacht –
       // cloudDelete() selbst ruft bei einem Problem _cloudErr() auf, was die bereits vorhandene
       // "Sync-Fehler"-Anzeige auslöst, UND legt den Vorgang zum automatischen Wiederholen ab.
-      if(typeof cloudDelete==='function') cloudDelete(s,id);
+      if(marke) cloudDelete(s,id,marke);
     }
     return r;
   });
@@ -23503,6 +23758,7 @@ async function _runPeriodicSyncFallback(){
   try{
     await cloudSyncDown();
     await cloudSyncUp();
+    await cloudFlushQueue();
     // Ansicht/automatisches Vorhalten aktuell halten, falls Realtime zwischenzeitlich nicht
     // funktioniert hat und hier gerade Aenderungen nachgeholt wurden.
     if(typeof _onRemoteChange==='function') _onRemoteChange('plans');
@@ -23518,7 +23774,7 @@ function _startPeriodicSyncFallback(){
 // Wird bei Live-Änderung aus der Cloud aufgerufen
 let _remoteTimer=null;
 function _onRemoteChange(table){
-  renderSyncPill('synced');
+  renderSyncPill(_lastCloudError?'error':'synced');
   if(table==='todos'){ _pdOnRemote(); return; } // Pendenzen: büroweit, eigene Ebene
   // sanftes, gebündeltes Neu-Zeichnen (max. alle 400ms) → spart Rechenzeit
   clearTimeout(_remoteTimer);
@@ -24541,18 +24797,15 @@ function _showLocalModeBadge(){
   b.style.cssText='position:fixed;right:12px;bottom:12px;z-index:9999;background:#b45309;color:#fff;font:600 12px/1.2 system-ui,sans-serif;padding:7px 11px;border-radius:999px;box-shadow:0 2px 8px rgba(0,0,0,.25);pointer-events:auto;cursor:help';
   document.body.appendChild(b);
 }
-// Nach Notbetrieb: lokale Änderungen + Löschungen zuerst hochladen. Merker nur löschen, wenn alles durchging.
+// Nach Notbetrieb: put/del haben alle Änderungen vorgemerkt, der Abgleich schont sie und lädt sie hoch. Änderungen
+// aus dem Notbetrieb einer älteren Version merkt _offenAlle() beim ersten Aufruf vor, Löschungen kommen hier dazu.
 async function _flushLocalModeChanges(){
   let since=0; try{ since=+localStorage.getItem('bv_localModeSince')||0; }catch(_){}
   if(!since) return;
-  try{ if(typeof cloudSyncUp==='function') await cloudSyncUp(); }catch(e){ console.warn('Notbetrieb-Upload:',e.message); }
-  try{
-    const t=JSON.parse(localStorage.getItem('bauorbit_tombstones')||'{}');
-    for(const k of Object.keys(t)){ if(t[k]>=since){ const i=k.indexOf(':'); if(i>0 && typeof cloudDelete==='function') await cloudDelete(k.slice(0,i),k.slice(i+1)); } }
-  }catch(e){ console.warn('Notbetrieb-Löschungen:',e.message); }
-  const failed=(typeof _lastUploadFailures!=='undefined' && _lastUploadFailures) ? _lastUploadFailures.size : 0;
-  if(!failed){ try{ localStorage.removeItem('bv_localModeSince'); }catch(_){} }
-  else console.warn('[Notbetrieb] '+failed+' Datensätze noch nicht hochgeladen – nächster Versuch bei der nächsten Anmeldung');
+  const offen=await _offenAlle(); if(!offen) return; // Merker bleibt, nächster Versuch bei der nächsten Anmeldung
+  const t=JSON.parse(localStorage.getItem('bauorbit_tombstones')||'{}');
+  for(const k of Object.keys(t)){ const i=k.indexOf(':'); if(t[k]>=since && i>0 && !offen.has(k)) await cloudDelete(k.slice(0,i),k.slice(i+1)); }
+  try{ localStorage.removeItem('bv_localModeSince'); }catch(_){}
 }
 function _loginErrText(e){
   const m=(e&&e.message)||'';
@@ -24580,13 +24833,12 @@ function renderSyncPill(st,progress){
   if(st==='syncing'&&progress&&progress.total>3)label=`Synchronisiere… (${progress.done}/${progress.total})`;
   pill.innerHTML=`<span class="sdot"></span><span>${label}</span>`;
   pill.style.cursor=st==='error'?'pointer':'';
-  pill.onclick=st==='error'?()=>{
+  pill.onclick=st==='error'?async()=>{
     let queueInfo='';
     try{
-      const q=JSON.parse(localStorage.getItem('bauorbit_sync_queue')||'[]');
-      const giveups=JSON.parse(localStorage.getItem('bauorbit_sync_giveups')||'[]');
-      if(q.length)queueInfo+='\n\nNoch '+q.length+' Eintrag/Einträge warten auf erneuten Versuch.';
-      if(giveups.length)queueInfo+='\n\n'+giveups.length+' Eintrag/Einträge wurden nach mehreren Versuchen endgültig übersprungen (letzte: '+giveups.slice(-3).map(g=>g.table).join(', ')+').';
+      const o=await cloudOffeneVorgaenge();
+      if(o.wartet)queueInfo+='\n\nNoch '+o.wartet+' Eintrag/Einträge warten auf erneuten Versuch.';
+      if(o.abgelehnt.length&&!/mehrmals abgelehnt/.test(_lastCloudError))queueInfo+='\n\n'+o.abgelehnt.length+' Eintrag/Einträge hat der Server mehrmals abgelehnt (letzte: '+o.abgelehnt.slice(-3).map(g=>g.table).join(', ')+'). Sie bleiben auf diesem Gerät gespeichert und werden später erneut versucht.';
     }catch(e){}
     alert('Synchronisierungs-Fehler:\n\n'+(_lastCloudError||'unbekannt')+queueInfo+'\n\nBitte diesen Text an die Entwicklung weitergeben.');
   }:null;
