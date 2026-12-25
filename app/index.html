@@ -4132,6 +4132,9 @@ function cloudMerken(table,id,op){
   if(!CLOUD_CONFIG.enabled) return null; // reiner Lokalbetrieb/Vorschau
   return _offenSetzen(table,id,op,_offenKonto());
 }
+// Vom Abgleich selbst vorgemerkt, nicht vom Benutzer geändert: Ist der Datensatz in der Cloud inzwischen gelöscht oder
+// fehlt das Recht, wird die Vormerkung verworfen. Sie darf nichts Gelöschtes zurückbringen.
+function cloudMerkenAuto(table,id){ return CLOUD_CONFIG.enabled?_offenSetzen(table,id,'upsert',_offenKonto(),true):null; }
 // Lädt eine mit cloudMerken() vorgemerkte Änderung hoch. true = bestätigt in der Cloud.
 async function cloudUpsert(table,row,marke){
   if(!marke) return false;
@@ -4172,9 +4175,10 @@ function _nacheinander(key,fn){
 // den Datensatz nicht als "anderswo gelöscht" werten.
 const _hochgeladenUm=new Map();
 // Lädt einen Datensatz hoch. true = bestätigt in der Cloud, false = Speicher voll, sonst Ausnahme.
-async function _uploadRow(table,row){
+// nurVorhanden: nicht neu anlegen, Ergebnis dann 'weg' (nur Pläne).
+async function _uploadRow(table,row,nurVorhanden){
   // Bilder auslagern – auf einer KOPIE, damit die lokale Anzeige die schnellen Base64 behält.
-  const slim=await _offloadImages(table, JSON.parse(JSON.stringify(row)));
+  let slim=await _offloadImages(table, JSON.parse(JSON.stringify(row)));
   // Speicher voll: Dateien konnten nicht ausgelagert werden und stecken noch als Base64 im
   // Datensatz. Diesen NICHT hochladen (würde die Datenbank aufblähen) - er bleibt lokal und wird
   // beim nächsten Abgleich erneut versucht, sobald wieder Platz ist.
@@ -4182,12 +4186,27 @@ async function _uploadRow(table,row){
     console.warn('[Cloud] Speicher voll – Datensatz mit eingebetteten Dateien bleibt lokal ('+table+')');
     return false;
   }
+  // Pläne: zuerst den Cloud-Stand holen und die Versionen vereinen, damit keine Version eines anderen Geräts verschwindet
+  let vereint=null; const eigene=slim.versions||[]; // eigene Versionen samt Datei-Adresse
+  if(table==='plans'){
+    const c=await _withTimeout(_sb.from('plans').select('*').eq('id',row.id),20000,'Plan prüfen');
+    if(c.error) throw c.error;
+    const da=c.data&&c.data.length?_fromRow(c.data[0]):null;
+    if(nurVorhanden&&(!da||da.projectId!==slim.projectId)) return 'weg';
+    if(da&&da.projectId===slim.projectId){ vereint=_planVereinen(da,slim); slim=vereint.plan; }
+  }
   const {data,error}=await _withTimeout(_sb.from(table).upsert(_toRow(slim)).select('id'),20000,'Hochladen ('+table+')');
   if(error) throw error;
   // Berechtigung (RLS) kann einen Vorgang lautlos auf 0 Zeilen reduzieren, ohne Fehler zu werfen –
   // das machen wir hier sichtbar, statt es unbemerkt verschwinden zu lassen.
   if(!data||!data.length) throw _keineRechte('Keine Berechtigung (0 Zeilen betroffen) – evtl. nicht Eigentümer/Mitglied dieses Datensatzes');
-  _hochgeladenUm.set(table+':'+row.id,Date.now());
+  const key=table+':'+row.id;
+  _hochgeladenUm.set(key,Date.now());
+  // Bestätigten Stand festhalten. Bei Plänen ist das der lokal nachgeführte Stand (neue Nummern, Datei-Adressen).
+  let hash=_quickHash(row);
+  if(table==='plans') hash=(await _planLokalNachfuehren(slim,hash,eigene))||hash;
+  _syncHashes[key]=hash; _persistSyncHashes();
+  if(vereint && vereint.fremde.length && typeof onPlanVereint==='function') try{ onPlanVereint(slim,vereint.nr); }catch(e){}
   return true;
 }
 function _keineRechte(text){ const e=new Error(text); e.code='42501'; return e; }
@@ -4237,6 +4256,7 @@ async function cloudPullAll(table){
    Abgleich löschte die Datensätze auch lokal, weil sie in der Cloud fehlten.
    Regeln:
    - Vorgemerkt wird nur, was der Benutzer hier geändert oder gelöscht hat (put/del), nie ein Abgleich.
+     Ausnahme: eine Planversion, die nur dieses Gerät kennt (auto, siehe cloudMerkenAuto).
    - Was vorgemerkt ist, rührt kein Abgleich an: nicht löschen, nicht überschreiben, nicht zurückholen.
    - Hochgeladen wird nur unter dem Konto, das die Änderung gemacht hat. */
 const MAX_QUEUE_ATTEMPTS=5; // so oft darf der Server ablehnen, danach nur noch ein Versuch pro halbe Stunde
@@ -4271,9 +4291,9 @@ function _offenKonto(){
 }
 // Der letzte Vorgang je Datensatz gilt. Die Marke verhindert, dass ein älterer, später fertig gewordener
 // Upload die Vormerkung einer neueren Änderung löscht.
-function _offenSetzen(table,id,op,konto){
+function _offenSetzen(table,id,op,konto,auto){
   const key=table+':'+id, marke=Date.now()+'-'+Math.random().toString(36).slice(2);
-  const e={key,table,id,op,konto,marke,ts:Date.now(),attempts:0}, m={e,inDb:false};
+  const e={key,table,id,op,konto,marke,ts:Date.now(),attempts:0,...(auto?{auto:true}:{})}, m={e,inDb:false};
   _offenMem.set(key,m); _offenVersucht.delete(key);
   const gespeichert=_offenTx('readwrite',st=>{ st.put(e); }).then(()=>{ m.inDb=true; return true; },
     err=>{ console.warn('[Cloud] Vormerken fehlgeschlagen:',err&&err.message); return false; });
@@ -4417,9 +4437,7 @@ async function cloudFlushQueue(){
                 }
                 if(_eigentuemerErgaenzen(row,ich)) await putLocal('projects',row);
               }
-              const h=_quickHash(row);
-              if(!(await _uploadRow(it.table,row))) return false; // Speicher voll
-              _syncHashes[it.key]=h; _persistSyncHashes();
+              if(!(await _uploadRow(it.table,row,it.auto))) return false; // Speicher voll
             }
           }
           await _offenErledigt(it.table,it.id,it.marke);
@@ -4428,6 +4446,7 @@ async function cloudFlushQueue(){
         if(ok) erledigt++; else if(ok===false) wartet++;
       }catch(e){
         if(_isMissingTableErr(e)){ _cloudMissingTables.add(it.table); continue; }
+        if(it.auto && e.code==='42501'){ await _offenErledigt(it.table,it.id,it.marke); continue; }
         wartet++;
         if(_istVoruebergehend(e)) continue;
         const anzahl=(it.attempts||0)+1; // vor _offenAblehnung lesen, das denselben Eintrag hochzählt
@@ -4955,7 +4974,6 @@ async function cloudSyncUp(){
         try{
           const ok=await _nacheinander(key,async()=>_offenMem.has(key)?null:_uploadRow(table,row));
           if(ok===null){ skipped++; done++; continue; } // inzwischen hier geändert
-          if(ok && h!==null && typeof _syncHashes!=='undefined'){ _syncHashes[key]=h; if(typeof _persistSyncHashes==='function')_persistSyncHashes(); }
           if(!ok) _lastUploadFailures.add(key);
         }catch(e){
           if(_isMissingTableErr(e)) _cloudMissingTables.add(table);
@@ -5033,6 +5051,7 @@ async function cloudSyncDown(){
           // zwischengespeicherte Rohdaten auf den Cloud-Stand übertragen; jede neue/geänderte Version
           // kommt unverändert von der Cloud durch (wird danach automatisch neu vorgeladen).
           rowToApply=_mergePlanVersions(local,row);
+          if(_planFehltInCloud(local,row)) cloudMerkenAuto('plans',row.id); // hier bekannte Version fehlt in der Cloud: wieder hochladen
         }else if(local && table==='acceptances'){
           // SONDERFALL Abnahmen/Zustandsprotokolle (siehe _stableNoImg): lokalen, bildreicheren Stand
           // nur behalten, wenn er inhaltlich identisch ist - sonst Cloud-Stand (neuer Inhalt) uebernehmen.
@@ -5124,20 +5143,90 @@ function _deepHasData(o,depth){
   for(const k in o){ if(Object.prototype.hasOwnProperty.call(o,k) && _deepHasData(o[k],depth+1)) return true; }
   return false;
 }
-// SONDERFALL Pläne (siehe cloudSyncDown): baut aus der Cloud-Zeile eine Kopie, in der nur bei
-// identischen Versionen (gleiche Versionsnummer UND gleiche Datei-URL) lokal bereits vorhandene
-// Roh-PDF-Daten (Offline-Vorhalten) übernommen werden - alles andere (neue/geänderte Versionen,
-// currentVersion, Name usw.) kommt unverändert vom Cloud-Stand durch.
-function _mergePlanVersions(local,row){
-  if(!Array.isArray(row.versions)) return row;
-  const localVersions=Array.isArray(local.versions)?local.versions:[];
-  const merged={...row};
-  merged.versions=row.versions.map(cv=>{
-    if(cv.pdfData) return cv; // Cloud-Zeile hat hier schon eigene Rohdaten - nichts zu tun
-    const lv=localVersions.find(v=>v.v===cv.v && v.pdfUrl && v.pdfUrl===cv.pdfUrl && v.pdfData);
-    return lv ? {...cv,pdfData:lv.pdfData} : cv;
+/* ---------- Planversionen vereinen ----------
+   Eine Planversion wird nur angehängt, nie geändert oder gelöscht. Deshalb gilt: Fehlt eine Version auf einer Seite,
+   ist sie dort neu oder verloren gegangen, und beide Seiten zusammen ergeben den richtigen Stand. Die Nummern der
+   Cloud bleiben, eine eigene Version mit bereits belegter Nummer bekommt die nächste freie. */
+function _versionLeer(v){ return !v.pdfData&&!v.pdfUrl&&!v.localFilePath; } // z.B. Platzhalter aus _normalizePlan
+function _gleicheVersion(a,b){
+  if(a.uploadedAt&&b.uploadedAt&&a.uploadedAt===b.uploadedAt&&a.fileName===b.fileName) return true;
+  if(a.v!==b.v) return false;
+  return (!!a.pdfUrl&&a.pdfUrl===b.pdfUrl) || ((!a.uploadedAt||!b.uploadedAt)&&a.fileName===b.fileName);
+}
+// Ergebnis: versions, nr (lokale Nummer -> neue Nummer), zusatz (so viel fehlt in der Cloud), fremde (hier unbekannt)
+function _versionenVereinen(cloud,lokal){
+  const out=(Array.isArray(cloud)?cloud:[]).map(v=>({...v})), nr=new Map(), getroffen=new Set(); let zusatz=0;
+  [...(Array.isArray(lokal)?lokal:[])].sort((a,b)=>a.v-b.v).forEach(lv=>{
+    let i=out.findIndex(c=>!getroffen.has(c)&&_gleicheVersion(c,lv));
+    if(i<0 && !_versionLeer(lv)) i=out.findIndex(c=>!getroffen.has(c)&&c.v===lv.v&&_versionLeer(c)); // Platzhalter füllen
+    if(i<0){
+      if(_versionLeer(lv)) return;
+      const belegt=out.find(c=>c.v===lv.v), n=belegt?Math.max(...out.map(c=>c.v))+1:lv.v, neu={...lv,v:n};
+      // Im gemeinsamen Plan-Ordner schreiben beide Geräte "Name_v2.pdf", oft unter verschiedenen Pfaden (OneDrive,
+      // Laufwerk). Wessen Inhalt dort liegt, ist offen: beide Versionen laden aus eigenen Daten oder der Cloud.
+      if(belegt) [belegt,neu].forEach(v=>{ if(v.localFilePath&&(v.pdfUrl||v.pdfData)) v.localFilePath=null; });
+      out.push(neu); getroffen.add(neu); nr.set(lv.v,n); zusatz++; return;
+    }
+    const c=out[i], m={...c};
+    Object.keys(lv).forEach(k=>{ if(!(k in c)) m[k]=lv[k]; }); // sonst gilt die Cloud, auch bei geleertem localFilePath
+    m.pdfUrl=c.pdfUrl||lv.pdfUrl||null;
+    // Lokale PDF-Daten nur behalten, wenn es dieselbe Datei ist
+    m.pdfData=(lv.pdfData&&(!lv.pdfUrl||!c.pdfUrl||lv.pdfUrl===c.pdfUrl))?lv.pdfData:(m.pdfUrl?null:(c.pdfData||null));
+    if(!c.pdfUrl&&!c.pdfData&&(lv.pdfUrl||lv.pdfData)) zusatz++; // Datei fehlte in der Cloud
+    out[i]=m; getroffen.add(m); nr.set(lv.v,m.v);
   });
-  return merged;
+  const fremde=out.filter(v=>!getroffen.has(v)&&!_versionLeer(v));
+  out.sort((a,b)=>a.v-b.v);
+  return {versions:out,nr,zusatz,fremde};
+}
+// Aktuell ist von beiden Seiten die jüngere Version
+function _aktuelleVersion(versions,a,b){
+  const x=versions.find(v=>v.v===a), y=versions.find(v=>v.v===b);
+  if(!x||!y) return (x||y||versions[versions.length-1]||{}).v;
+  return (Date.parse(x.uploadedAt)||0)>(Date.parse(y.uploadedAt)||0)?x.v:y.v;
+}
+// Quellabgleich: neueren Zeitstempel behalten, sonst würde dieselbe Datei nochmals als neue Version übernommen
+function _quelleBehalten(ziel,quelle){
+  if(quelle.sourcePath&&quelle.sourcePath===ziel.sourcePath&&(quelle.sourceMtimeMs||0)>(ziel.sourceMtimeMs||0)){ ziel.sourceMtimeMs=quelle.sourceMtimeMs; ziel.sourceSize=quelle.sourceSize; }
+  return ziel;
+}
+// Hochladen: Angaben zum Plan vom Gerät (dort wurde er geändert), Versionen von beiden
+function _planVereinen(cloud,lokal){
+  const r=_versionenVereinen(cloud.versions,lokal.versions);
+  if(!r.versions.length) return {plan:lokal,nr:r.nr,fremde:[]};
+  const plan={...lokal,versions:r.versions,currentVersion:_aktuelleVersion(r.versions,cloud.currentVersion,r.nr.get(lokal.currentVersion))};
+  // Miniatur nur behalten, wenn sie zur aktuellen Version gehört, sonst zeichnet die Planliste sie neu
+  const bild=[lokal.thumb&&{...lokal.thumb,v:r.nr.get(lokal.thumb.v)},cloud.thumb].find(b=>b&&b.v===plan.currentVersion);
+  if(bild) plan.thumb=bild; else delete plan.thumb;
+  _quelleBehalten(plan,cloud);
+  return {plan,nr:r.nr,fremde:r.fremde};
+}
+// Herunterladen: Angaben zum Plan aus der Cloud, lokal vorgehaltene PDF-Daten bleiben. Kennt dieses Gerät eine
+// Version, die in der Cloud fehlt, bleibt sie erhalten (_planFehltInCloud -> wird wieder hochgeladen).
+function _mergePlanVersions(local,row){
+  if(!Array.isArray(row.versions)||local.projectId!==row.projectId) return row;
+  const r=_versionenVereinen(row.versions,local.versions);
+  return _quelleBehalten({...row,versions:r.versions,currentVersion:r.zusatz?_aktuelleVersion(r.versions,row.currentVersion,r.nr.get(local.currentVersion)):row.currentVersion},local);
+}
+function _planFehltInCloud(local,row){ return !!local && local.projectId===row.projectId && Array.isArray(row.versions) && _versionenVereinen(row.versions,local.versions).zusatz>0; }
+// Nach dem Hochladen den vereinten Stand lokal übernehmen, in EINER Transaktion: eine Änderung, die während des
+// Uploads dazukam, bleibt erhalten. Ergebnis: Hash des neuen Stands, null wenn sich lokal schon wieder etwas geändert hat.
+function _planLokalNachfuehren(hochgeladen,hashVorher,eigene){
+  return new Promise(res=>{
+    let hash=null;
+    try{
+      const st=tx('plans','readwrite'), r=st.get(hochgeladen.id);
+      r.onsuccess=()=>{
+        if(!r.result) return;
+        const gleich=_quickHash(r.result)===hashVorher;
+        // Datei-Adressen nachtragen: daran ist dieselbe Datei erkennbar, auch wenn sie anderswo zu anderer Zeit übernommen wurde
+        (r.result.versions||[]).forEach(v=>{ const e=!v.pdfUrl&&eigene.find(x=>x.v===v.v&&x.uploadedAt===v.uploadedAt&&x.fileName===v.fileName); if(e&&e.pdfUrl) v.pdfUrl=e.pdfUrl; });
+        const neu=_planVereinen(hochgeladen,r.result).plan;
+        st.put(neu); if(gleich) hash=_quickHash(neu);
+      };
+      st.transaction.oncomplete=()=>res(hash); st.transaction.onerror=st.transaction.onabort=()=>res(null);
+    }catch(e){ res(null); }
+  });
 }
 
 /* ---------- LIVE-SYNC (Realtime) ---------- */
@@ -5176,8 +5265,9 @@ function cloudSubscribeRealtime(onChange){
               // spürbar als Verzögerung/"hängt kurz" direkt nach jedem Planupload.
               if(table==='plans' && Array.isArray(rec.versions) && typeof _mergePlanVersions==='function'){
                 let local=null; try{ local=await get(table,rec.id); }catch(_){}
-                if(local) rowToApply=_mergePlanVersions(local,rec);
                 if(_offenMem.has(rkey)) return; // während des Lesens hier geändert
+                if(local) rowToApply=_mergePlanVersions(local,rec);
+                if(_planFehltInCloud(local,rec)){ cloudMerkenAuto('plans',rid); setTimeout(cloudFlushQueue,1500); }
               }
               await putLocal(table,rowToApply);
               const bekannt=_getKnownCloudIds(table); if(bekannt&&!bekannt.includes(rid)) _setKnownCloudIds(table,[...bekannt,rid]); // ist in der Cloud, auch wenn die App vor dem nächsten Abgleich schliesst
@@ -5362,8 +5452,8 @@ let CURRENT_USER={name:'', initials:'?', email:'', role:''};
 // Sichtbare Build-Version – bei jeder Auslieferung hochzählen. Zeigt sich in der Kopfzeile und
 // auf dem Anmeldebildschirm, damit sich auf jedem Gerät sofort prüfen lässt, ob wirklich der
 // aktuelle Stand geladen wurde (statt bei "unterschiedlichem Stand"-Problemen zu raten).
-const BUILD_VERSION='2026-12-25.46';
-const APP_VERSION='1.32.1'; // Versionsnummer wie Installer/Mobile (unauffällig unten in der Seitenleiste angezeigt)
+const BUILD_VERSION='2026-12-25.47';
+const APP_VERSION='1.32.2'; // Versionsnummer wie Installer/Mobile (unauffällig unten in der Seitenleiste angezeigt)
 let CURRENT_AUTH=null; // aktueller Cloud-Login (Auth-User), null = nicht eingeloggt
 const BKP_CRB2017=[['0','Grundstück','H'],['00','Vorstudien','G'],['000','Übergangsposition','P'],['001','Grundstücksbeurteilung, Machbarkeitsstudien','P'],['002','Vermessung, Vermarkung','P'],['003','Geotechnische und weitere Gutachten','P'],['003.1','Baugrund','S'],['003.2','Grundwasser','S'],['003.3','Altlasten','S'],['003.4','Weitere Gutachten','S'],['004','Quartierplankosten, Richtplankosten','P'],['006','Umweltverträglichkeitsprüfung','P'],['009','Übriges','P'],['01','Grundstücks- bzw. Baurechtserwerb','G'],['010','Übergangsposition','P'],['011','Grundstückserwerb','P'],['012','Baurechtserwerb','P'],['013','Brandmauereinkauf','P'],['018','Sanierung Altlasten','P'],['019','Übriges','P'],['02','Nebenkosten zu Grundstücks- bzw. Baurechtserwerb','G'],['020','Übergangsposition','P'],['021','Handänderungssteuer','P'],['022','Notariatskosten','P'],['023','Grundbuchgebühren','P'],['024','Anwaltskosten, Gerichtskosten','P'],['025','Vermittlungsprovisionen','P'],['029','Übriges','P'],['03','Abfindungen, Servitute, Beiträge','G'],['030','Übergangsposition','P'],['031','Abfindungen an Mieter und Pächter','P'],['032','Inkonvenienzentschädigungen','P'],['033','Errichtung von Servituten','P'],['034','Ablösung von Servituten','P'],['035','Wirtschaftspatente','P'],['036','Beiträge Melioration','P'],['037','Beiträge Güterzusammenlegung','P'],['038','Perimeterbeiträge','P'],['039','Übriges','P'],['04','Finanzierung vor Baubeginn','G'],['040','Übergangsposition','P'],['041','Errichten von Hypotheken auf Grundstück','P'],['042','Hypothekarzinsen','P'],['043','Baurechtszinsen','P'],['044','Darlehenszinsen','P'],['045','Eigenkapitalzinsen','P'],['046','Grundstücksteuern','P'],['048','Versicherungen bis Baubeginn','P'],['049','Übriges','P'],['05','Leitungen ausserhalb Grundstück','G'],['050','Übergangsposition','P'],['051','Erdarbeiten','P'],['052','Kanalisationsleitungen','P'],['053','Elektroleitungen, Gebäudeautomation','P'],['054','Leitungen für HLK-Anlagen','P'],['055','Sanitärleitungen','P'],['056','Nebenarbeiten','P'],['059','Übriges','P'],['06','Verkehrsanlagen ausserhalb Grundstück','G'],['060','Übergangsposition','P'],['061','Strassen','P'],['062','Bahnen','P'],['063','Wasserwege','P'],['069','Übriges','P'],['09','Honorare','G'],['090','Übergangsposition','P'],['091','Architekt','P'],['092','Bauingenieur','P'],['093','Elektroingenieur','P'],['094','HLK-Ingenieur','P'],['095','Sanitäringenieur','P'],['096','Landschaftsarchitekt','P'],['097','Spezialisten 1','P'],['097.0','Geometer','S'],['097.1','Geologe, Geotechniker','S'],['098','Spezialisten 2','P'],['098.2','Bauökonom','S'],['098.6','Verkaufsaufwendungen','S'],['099','Übriges','P'],['1','Vorbereitungsarbeiten','H'],['10','Bestandsaufnahmen, Baugrunduntersuchungen','G'],['100','Übergangsposition','P'],['101','Bestandsaufnahmen','P'],['101.1','Planaufnahmen','S'],['101.2','Schadstoffuntersuchungen','S'],['101.3','Erschütterungsmessungen','S'],['101.4','Rissprotokolle','S'],['101.5','Bestandsaufnahmen Bausubstanz','S'],['101.6','Bestandsaufnahmen Gebäudetechnik','S'],['101.7','Weitere Aufnahmen','S'],['102','Baugrunduntersuchungen','P'],['103','Grundwasseruntersuchungen','P'],['104','Baugespann','P'],['109','Übriges','P'],['11','Räumungen, Terrainvorbereitungen','G'],['110','Übergangsposition','P'],['111','Rodungen','P'],['112','Rückbau','P'],['112.0','Demontagen','S'],['112.1','Abbrüche','S'],['112.2','Entsorgung spezieller Bauteile','S'],['113','Sanierung Altlasten','P'],['114','Erdbewegungen','P'],['114.0','Baustelleneinrichtung','S'],['114.1','Erdarbeiten','S'],['119','Übriges','P'],['12','Sicherungen, Provisorien','G'],['120','Übergangsposition','P'],['121','Sicherung vorhandener Anlagen','P'],['122','Provisorien','P'],['123','Unterfangungen','P'],['123.0','Baustelleneinrichtungen','S'],['123.1','Gerüste','S'],['123.2','Spezielle Unterfangungsarbeiten','S'],['123.3','Erdarbeiten','S'],['123.4','Kanalisationen','S'],['123.5','Beton- und Stahlbetonarbeiten','S'],['123.6','Mauerarbeiten','S'],['129','Übriges','P'],['13','Gemeinsame Baustelleneinrichtung','G'],['130','Übergangsposition','P'],['131','Abschrankungen','P'],['132','Zufahrten, Plätze','P'],['133','Büro Bauleitung','P'],['134','Unterkünfte, Verpflegungseinrichtungen','P'],['135','Provisorische Installationen','P'],['135.0','Kanalisationen','S'],['135.1','Elektro','S'],['135.2','HLK-Anlagen, Gebäudeautomation','S'],['135.3','Wasser','S'],['135.4','Telekommunikation','S'],['136','Kosten für Energie, Wasser und dgl.','P'],['137','Provisorische Abschlüsse und Abdeckungen','P'],['138','Sortierung Bauabfälle','P'],['139','Übriges','P'],['14','Anpassungen an bestehenden Bauten','G'],['140','Übergangsposition','P'],['141','Terraingestaltung, Rohbau 1','P'],['141.0','Erdarbeiten','S'],['141.1','Baumeisterarbeiten','S'],['141.2','Montagebau in Beton, vorgefertigtem Mauerwerk','S'],['141.3','Montagebau in Stahl','S'],['141.4','Montagebau in Holz','S'],['141.5','Montagebau als Leichtkonstruktion','S'],['141.6','Natur- und Kunststeinarbeiten','S'],['142','Rohbau 2','P'],['142.1','Fenster, Aussentüren, Tore','S'],['142.2','Spenglerarbeiten','S'],['142.3','Blitzschutzinstallationen','S'],['142.4','Bedachungsarbeiten','S'],['142.5','Spezielle Dichtungen und Dämmungen','S'],['142.6','Fassadenputze','S'],['142.7','Äussere Oberflächenbehandlungen','S'],['142.8','Äussere Abschlüsse, Sonnenschutzanlagen','S'],['143','Elektroanlagen','P'],['144','HLK-Anlagen, Gebäudeautomation','P'],['145','Sanitäranlagen','P'],['146','Transportanlagen, Lageranlagen','P'],['147','Ausbau 1','P'],['147.1','Gipserarbeiten','S'],['147.2','Metallbauarbeiten','S'],['147.3','Schreinerarbeiten','S'],['147.4','Innere Spezialverglasungen','S'],['147.5','Schliessanlagen','S'],['147.6','Innere Abschlüsse','S'],['147.7','Elementwände','S'],['148','Ausbau 2','P'],['148.1','Bodenbeläge','S'],['148.2','Wandbeläge, Wandbekleidungen','S'],['148.3','Deckenbekleidungen','S'],['148.4','Hafnerarbeiten','S'],['148.5','Innere Oberflächenbehandlungen','S'],['148.6','Bautrocknung','S'],['148.7','Baureinigung','S'],['148.8','Gärtnerarbeiten','S'],['149','Übriges','P'],['15','Anpassungen an bestehenden Erschliessungsanlagen','G'],['150','Übergangsposition','P'],['151','Erdarbeiten','P'],['152','Kanalisationsleitungen','P'],['153','Elektroleitungen, Gebäudeautomation','P'],['154','Leitungen für HLK-Anlagen','P'],['155','Sanitärleitungen','P'],['156','Nebenarbeiten','P'],['159','Übriges','P'],['16','Anpassungen an bestehenden Verkehrsanlagen','G'],['160','Übergangsposition','P'],['161','Strassen','P'],['162','Bahnen','P'],['163','Wasserwege','P'],['169','Übriges','P'],['17','Spezialtiefbau','G'],['170','Übergangsposition','P'],['171','Pfähle','P'],['172','Baugrubenabschlüsse','P'],['173','Aussteifungen','P'],['174','Anker','P'],['175','Grundwasserabdichtungen','P'],['176','Wasserhaltung','P'],['176.0','Offene Wasserhaltung','S'],['176.1','Grundwasserabsenkungen','S'],['177','Baugrundverbesserungen','P'],['178','Nebenarbeiten','P'],['179','Übriges','P'],['19','Honorare','G'],['190','Übergangsposition','P'],['191','Architekt','P'],['192','Bauingenieur','P'],['193','Elektroingenieur','P'],['194','HLK-Ingenieur','P'],['195','Sanitäringenieur','P'],['196','Landschaftsarchitekt','P'],['197','Spezialisten 1','P'],['197.0','Geometer','S'],['197.1','Geologe, Geotechniker','S'],['197.2','Fachkoordinator','S'],['197.6','Gebäudeautomationsingenieur','S'],['198','Spezialisten 2','P'],['198.2','Bauökonom','S'],['198.5','Brandschutzingenieur','S'],['199','Übriges','P'],['2','Gebäude','H'],['20','Baugrube','G'],['200','Übergangsposition','P'],['201','Baugrubenaushub','P'],['201.0','Baustelleneinrichtung','S'],['201.1','Erdarbeiten','S'],['201.2','Kontaminiertes Material','S'],['209','Übriges','P'],['21','Rohbau 1','G'],['210','Übergangsposition','P'],['211','Baumeisterarbeiten','P'],['211.0','Baustelleneinrichtung','S'],['211.1','Gerüste','S'],['211.3','Baumeisteraushub','S'],['211.4','Kanalisationen im Gebäude','S'],['211.5','Beton- und Stahlbetonarbeiten','S'],['211.6','Mauerarbeiten','S'],['211.7','Instandsetzungsarbeiten','S'],['211.8','Witterungsbedingte Massnahmen','S'],['212','Montagebau in Beton, vorgefertigtem Mauerwerk','P'],['212.0','Baustelleneinrichtung','S'],['212.1','Gerüste','S'],['212.2','Elemente aus Beton','S'],['212.3','Elemente aus vorgefertigtem Mauerwerk','S'],['212.4','Elemente aus Porenbeton','S'],['213','Montagebau in Stahl','P'],['213.0','Baustelleneinrichtung','S'],['213.1','Gerüste','S'],['213.2','Stahlkonstruktionen','S'],['213.5','Äussere Bekleidungen','S'],['214','Montagebau in Holz','P'],['214.0','Baustelleneinrichtung','S'],['214.1','Zimmerarbeiten','S'],['214.2','Ingenieurholzbau','S'],['214.3','Holzelementbau','S'],['214.4','Äussere Bekleidungen, Gesimse, Treppen','S'],['214.5','Gerüste','S'],['214.6','Geneigte Dächer, Unterkonstruktionen','S'],['215','Montagebau als Leichtkonstruktion','P'],['215.0','Baustelleneinrichtung','S'],['215.1','Gerüste','S'],['215.2','Fassadenbau','S'],['215.4','Traggerippe','S'],['215.5','Äussere Bekleidungen','S'],['216','Natur- und Kunststeinarbeiten','P'],['216.0','Natursteinarbeiten','S'],['216.1','Kunststeinarbeiten','S'],['217','Schutzraumabschlüsse','P'],['219','Übriges','P'],['22','Rohbau 2','G'],['220','Übergangsposition','P'],['221','Fenster, Aussentüren, Tore','P'],['221.0','Fenster aus Holz-Metall','S'],['221.1','Fenster aus Holz','S'],['221.2','Fenster aus Kunststoff','S'],['221.3','Fenster aus Stahl','S'],['221.4','Fenster aus Aluminium','S'],['221.5','Aussentüren, Tore aus Holz','S'],['221.6','Aussentüren, Tore aus Metall','S'],['221.7','Schaufensteranlagen','S'],['221.8','Spezielle äussere lichtdurchlässige Bauteile','S'],['221.9','Metallbaufertigteile','S'],['222','Spenglerarbeiten','P'],['223','Bedachungsarbeiten','P'],['224','Deckungen','P'],['224.0','Deckungen geneigte Dächer','S'],['224.1','Dichtungsbeläge Flachdächer','S'],['224.2','Glaseinbauten in geneigten Dächern','S'],['224.3','Gerüste','S'],['224.4','Spezielle Dichtungen und Dämmungen','S'],['225','Fugendichtungen','P'],['225.0','Fugendichtungen','S'],['225.1','Spezielle Dämmungen','S'],['225.2','Spezielle Feuchtigkeitsabdichtungen','S'],['225.3','Brandschutzbekleidungen und dgl.','S'],['225.4','Fassadenputze','S'],['226','Gerüste','P'],['226.0','Aussenputze','S'],['226.1','Verputzte Aussenwärmedämmungen','S'],['226.2','Äussere Oberflächenbehandlungen','S'],['227','Äussere Oberflächenbehandlungen','P'],['227.0','Gerüste','S'],['227.1','Äussere Malerarbeiten','S'],['227.2','Äussere Holzschutzarbeiten','S'],['227.3','Äussere Holzbehandlungsarbeiten','S'],['228','Äussere Abschlüsse, Sonnenschutzanlagen','P'],['228.0','Fenster- und Fenstertürläden','S'],['228.1','Rollläden','S'],['228.2','Lamellenstoren (Raffstoren)','S'],['228.3','Markisen','S'],['228.4','Blendschutzanlagen','S'],['228.5','Insektenschutz','S'],['228.6','Äussere bewegliche Gitterabschlüsse','S'],['229','Übriges','P'],['23','Elektroanlagen','G'],['230','Übergangsposition','P'],['231','Starkstromanlagen','P'],['231.0','Netzersatzanlagen','S'],['231.1','Hoch- und Mittelspannungsanlagen','S'],['231.2','Schaltgerätekombinationen','S'],['231.3','Blindstromkompensations-Anlagen','S'],['231.4','Sicherheitsanlagen','S'],['231.5','Energieerzeugungsanlagen','S'],['231.9','Übriges','S'],['232','Starkstrominstallationen','P'],['232.0','Erschliessungen','S'],['232.1','Erdungen und Schutzpotenzialausgleich','S'],['232.2','Rohranlagen','S'],['232.3','Installationssysteme','S'],['232.4','Haupt- und Steigleitungen','S'],['232.5','Lichtinstallationen','S'],['232.6','Kraftinstallationen','S'],['232.7','HLKS-Installationen','S'],['232.9','Übriges','S'],['233','Leuchten und Lampen','P'],['233.0','Lieferung','S'],['233.1','Montage','S'],['234','Elektrogeräte','P'],['235','Schwachstromanlagen','P'],['235.0','Telekommunikationsanlagen','S'],['235.1','Radio- und Fernsehanlagen','S'],['235.2','Multimediaanlagen','S'],['235.3','Informatikanlagen','S'],['235.4','Kommunikationsanlagen','S'],['235.8','Sicherheitsanlagen','S'],['235.9','Übriges','S'],['236','Schwachstrominstallationen','P'],['236.1','Installationen zu Telekommunikationsanlagen','S'],['236.2','Radio- und Fernsehanlagen','S'],['236.3','Multimedia-Installationen','S'],['236.4','UKV-Installationen','S'],['236.5','Installationen zu Kommunikationsanlagen','S'],['236.6','Audio-, Video- und Uhreninstallationen','S'],['236.7','Sicherheitsinstallationen','S'],['236.8','Brandschutzinstallationen','S'],['236.9','Übriges','S'],['237','Gebäudeautomations-Installationen','P'],['238','Provisorische Installationen','P'],['239','Übriges','P'],['24','HLK-Anlagen, Gebäudeautomation','G'],['240','Übergangsposition','P'],['242','Heizungsanlagen','P'],['242.0','Apparate','S'],['242.1','Leitungen','S'],['242.2','Armaturen, Instrumente','S'],['242.3','Regelung','S'],['242.4','Schaltgerätekombinationen','S'],['242.5','Transport, Montage','S'],['242.6','Dämmungen','S'],['242.7','Unternehmerdienstleistungen','S'],['244','Lufttechnische Anlagen','P'],['244.0','Apparate','S'],['244.1','Leitungen','S'],['244.2','Armaturen, Instrumente','S'],['244.3','Regelung','S'],['244.4','Schaltgerätekombinationen','S'],['244.5','Transport, Montage','S'],['244.6','Dämmungen','S'],['244.7','Unternehmerdienstleistungen','S'],['245','Rauch- und Wärmeabzugsanlagen','P'],['245.0','Apparate','S'],['245.1','Leitungen','S'],['245.2','Armaturen, Instrumente','S'],['245.3','Regelung','S'],['245.4','Schaltgerätekombinationen','S'],['245.5','Transport, Montage','S'],['245.6','Dämmungen','S'],['245.7','Unternehmerdienstleistungen','S'],['246','Kälteanlagen','P'],['246.0','Apparate','S'],['246.1','Leitungen','S'],['246.2','Armaturen, Instrumente','S'],['246.3','Regelung','S'],['246.4','Schaltgerätekombinationen','S'],['246.5','Transport, Montage','S'],['246.6','Dämmungen','S'],['246.7','Unternehmerdienstleistungen','S'],['247','Spezialanlagen','P'],['247.4','Schutzraumbelüftungen','S'],['247.5','Thermische Solaranlagen','S'],['247.6','Spezielle Energieerzeugung','S'],['247.7','Staubsaugeranlagen','S'],['248','Gebäudeautomation','P'],['248.1','Managementebene','S'],['248.2','Automationsebene','S'],['248.3','Feldebene','S'],['248.4','Raumautomation','S'],['248.5','Automationsnetzwerk','S'],['248.6','Schaltgerätekombinationen','S'],['248.7','Integration','S'],['249','Übriges','P'],['25','Sanitäranlagen','G'],['250','Übergangsposition','P'],['251','Allgemeine Sanitärapparate','P'],['251.0','Lieferung','S'],['251.1','Montage','S'],['252','Spezielle Sanitärapparate','P'],['252.0','Lieferung','S'],['252.1','Montage','S'],['253','Versorgungs- und Entsorgungsapparate','P'],['253.0','Wassernachbehandlung','S'],['253.1','Wassererwärmer','S'],['253.2','Abwasserhebeanlagen','S'],['253.3','Druckluftzeuger','S'],['253.6','Thermische Solaranlagen','S'],['254','Sanitärleitungen','P'],['254.1','Kaltwasserleitungen','S'],['254.2','Warmwasserleitungen','S'],['254.3','Drucklufttleitungen','S'],['254.4','Gasleitungen','S'],['254.5','Löschleitungen','S'],['254.6','Leitungen für thermische Solaranlagen','S'],['254.7','Schmutzwasserleitungen','S'],['254.8','Regenwasserleitungen','S'],['254.9','Grundleitungen','S'],['255','Dämmungen','P'],['256','Sanitärinstallationselemente','P'],['256.0','Lieferung','S'],['256.1','Montage','S'],['257','Löschanlagen','P'],['257.1','Sprinkleranlagen','S'],['257.2','Feuerlöschposten','S'],['258','Kücheneinrichtungen','P'],['259','Übriges','P'],['26','Transportanlagen, Lageranlagen','G'],['260','Übergangsposition','P'],['261','Aufzüge','P'],['262','Fahrtreppen, Fahrstei ge','P'],['263','Fassadenreinigungsanlagen','P'],['264','Sonstige Förderanlagen','P'],['265','Hebeeinrichtungen','P'],['266','Parkieranlagen','P'],['269','Übriges','P'],['27','Ausbau 1','G'],['270','Übergangsposition','P'],['271','Gipserarbeiten','P'],['271.0','Innenputze','S'],['271.1','Trockenbauarbeiten','S'],['271.2','Gerüste','S'],['272','Metallbauarbeiten','P'],['272.0','Innentüren aus Metall','S'],['272.1','Metallbaufertigteile','S'],['272.2','Allgemeine Metallbauarbeiten','S'],['272.3','Innere Verglasungen','S'],['272.4','Schutzraumteile','S'],['273','Schreinerarbeiten','P'],['273.0','Innentüren','S'],['273.1','Wandschränke, Gestelle und dgl.','S'],['273.2','Innere Verglasungen','S'],['273.3','Allgemeine Schreinerarbeiten','S'],['274','Innere Spezialverglasungen','P'],['275','Schliessanlagen','P'],['276','Innere Abschlüsse','P'],['276.0','Verdunkelungseinrichtungen','S'],['276.1','Innere bewegliche Gitterabschlüsse','S'],['276.2','Vorhangsysteme','S'],['277','Elementwände','P'],['277.0','Versetzbare Elementwände','S'],['277.1','Schiebe- und Faltwände','S'],['277.2','Fest stehende Elementwände','S'],['278','Beschriftungen, Markierungen, Signaletik','P'],['279','Übriges','P'],['28','Ausbau 2','G'],['280','Übergangsposition','P'],['281','Bodenbeläge','P'],['281.0','Estriche (Unterlagsböden)','S'],['281.1','Fugenlose Bodenbeläge','S'],['281.2','Bodenbeläge aus Kunststoffen, Textilien und dgl.','S'],['281.4','Bodenbeläge aus Naturstein','S'],['281.5','Bodenbeläge aus Kunststein','S'],['281.6','Bodenbeläge aus Holz','S'],['281.7','Bodenbeläge aus Platten','S'],['281.8','Doppelböden','S'],['281.9','Sockel','S'],['282','Wandbeläge, Wandbekleidungen','P'],['282.0','Fugenlose Wandbeläge','S'],['282.1','Tapeziererarbeiten','S'],['282.2','Wandbekleidungen aus Naturstein','S'],['282.3','Wandbekleidungen aus Kunststein','S'],['282.4','Wandbeläge aus Platten','S'],['282.5','Wandbekleidungen aus Holz und Holzwerkstoffen','S'],['282.6','Wandbekleidungen aus Kunststoffen, Textilien und dgl.','S'],['282.7','Gerüste','S'],['283','Deckenbekleidungen','P'],['283.0','Gerüste','S'],['283.1','Deckenbekleidungen aus Metall','S'],['283.2','Deckenbekleidungen aus Gips','S'],['283.3','Deckenbekleidungen aus Mineralfasern','S'],['283.4','Deckenbekleidungen aus Holz und Holzwerkstoffen','S'],['283.5','Deckenbekleidungen aus Kunststoffen, Textilien und dgl.','S'],['284','Hafnerarbeiten','P'],['285','Innere Oberflächenbehandlungen','P'],['285.0','Gerüste','S'],['285.1','Innere Malerarbeiten','S'],['285.2','Innere Holzschutzarbeiten','S'],['285.3','Innere Holzbehandlungsarbeiten','S'],['286','Bautrocknung','P'],['287','Baureinigung','P'],['288','Gärtnerarbeiten (Gebäude)','P'],['289','Übriges','P'],['29','Honorare','G'],['290','Übergangsposition','P'],['291','Architekt','P'],['292','Bauingenieur','P'],['293','Elektroingenieur','P'],['294','HLK-Ingenieur','P'],['295','Sanitäringenieur','P'],['296','Landschaftsarchitekt','P'],['297','Spezialisten 1','P'],['297.0','Geometer','S'],['297.1','Geologe, Geotechniker','S'],['297.2','Innenarchitekt','S'],['297.3','Bauphysiker','S'],['297.4','Akustiker','S'],['297.5','Fachkoordinator','S'],['297.6','Gebäudeautomationsingenieur','S'],['297.7','Fassadeningenieur','S'],['298','Spezialisten 2','P'],['298.2','Bauökonom','S'],['298.3','Prüfingenieur','S'],['298.4','Umweltingenieur','S'],['298.5','Brandschutzingenieur','S'],['299','Übriges','P'],['3','Betriebseinrichtungen','H'],['30','Baugrube','G'],['300','Übergangsposition','P'],['301','Baugruben aushub','P'],['309','Übriges','P'],['31','Rohbau 1','G'],['311','Baumeisterarbeiten','P'],['312','Montagebau in Beton, vorgefertigtem Mauerwerk','P'],['313','Montagebau in Stahl','P'],['314','Montagebau in Holz','P'],['315','Montagebau als Leichtkonstruktion','P'],['316','Natur- und Kunststeinarbeiten','P'],['317','Schutzraumabschlüsse','P'],['319','Übriges','P'],['32','Rohbau 2','G'],['320','Übergangsposition','P'],['321','Fenster, Aussentüren, Tore','P'],['322','Spenglerarbeiten','P'],['323','Blitzschutzanlagen','P'],['324','Bedachungsarbeiten','P'],['325','Spezielle Dichtungen und Dämmungen','P'],['326','Fassadenputze','P'],['327','Äussere Oberflächenbehandlungen','P'],['328','Äussere Abschlüsse, Sonnenschutzanlagen','P'],['329','Übriges','P'],['33','Elektroanlagen','G'],['330','Übergangsposition','P'],['331','Starkstromapparate','P'],['332','Starkstrominstallationen','P'],['333','Leuchten und Lampen','P'],['334','Elektrogeräte','P'],['335','Schwachstromapparate','P'],['336','Schwachstrominstallationen','P'],['337','Gebäudeautomations-Installationen','P'],['338','Provisorische Installationen','P'],['339','Übriges','P'],['34','HLK-Anlagen, Gebäudeautomation','G'],['340','Übergangsposition','P'],['342','Heizungsanlagen','P'],['344','Lufttechnische Anlagen','P'],['345','Rauch- und Wärmeabzugsanlagen','P'],['346','Kälteanlagen','P'],['347','Spezialanlagen','P'],['348','Gebäudeautomation','P'],['349','Übriges','P'],['35','Sanitäranlagen','G'],['350','Übergangsposition','P'],['351','Allgemeine Sanitärapparate','P'],['351.0','Lieferung','S'],['351.1','Montage','S'],['352','Spezielle Sanitärapparate','P'],['352.0','Lieferung','S'],['352.1','Montage','S'],['353','Versorgungs- und Entsorgungsapparate','P'],['353.0','Wassernachbehandlung','S'],['353.1','Wassererwärmer','S'],['353.2','Abwasserhebeanlagen','S'],['353.3','Druckluftzeuger','S'],['353.6','Thermische Solaranlagen','S'],['354','Sanitärleitungen','P'],['354.1','Kaltwasserleitungen','S'],['354.2','Warmwasserleitungen','S'],['354.3','Drucklufttleitungen','S'],['354.4','Gasleitungen','S'],['354.5','Löschleitungen','S'],['354.6','Leitungen für thermische Solaranlagen','S'],['354.7','Schmutzwasserleitungen','S'],['354.8','Regenwasserleitungen','S'],['354.9','Grundleitungen','S'],['355','Dämmungen','P'],['356','Sanitärinstallationselemente','P'],['356.0','Lieferung','S'],['356.1','Montage','S'],['357','Löschanlagen','P'],['357.1','Sprinkleranlagen','S'],['357.2','Feuerlöschposten','S'],['358','Kücheneinrichtungen','P'],['359','Übriges','P'],['36','Transportanlagen, Lageranlagen','G'],['360','Übergangsposition','P'],['361','Aufzüge','P'],['362','Fahrtreppen, Fahrstei ge','P'],['364','Sonstige Förderanlagen','P'],['365','Hebeeinrichtungen','P'],['366','Parkieranlagen','P'],['369','Übriges','P'],['37','Ausbau 1','G'],['370','Übergangsposition','P'],['371','Gipserarbeiten','P'],['372','Metallbauarbeiten','P'],['373','Schreinerarbeiten','P'],['374','Innere Spezialverglasungen','P'],['375','Schliessanlagen','P'],['376','Innere Abschlüsse','P'],['377','Elementwände','P'],['378','Beschriftungen, Markierungen, Signaletik','P'],['379','Übriges','P'],['38','Ausbau 2','G'],['380','Übergangsposition','P'],['381','Bodenbeläge','P'],['382','Wandbeläge, Wandbekleidungen','P'],['383','Deckenbekleidungen','P'],['384','Hafnerarbeiten','P'],['385','Innere Oberflächenbehandlungen','P'],['386','Bautrocknung','P'],['387','Baureinigung','P'],['39','Honorare','G'],['390','Übergangsposition','P'],['391','Architekt','P'],['392','Bauingenieur','P'],['393','Elektroingenieur','P'],['394','HLK-Ingenieur','P'],['395','Sanitäringenieur','P'],['396','Landschaftsarchitekt','P'],['397','Spezialisten 1','P'],['397.0','Geometer','S'],['397.1','Geologe, Geotechniker','S'],['397.2','Innenarchitekt','S'],['397.3','Bauphysiker','S'],['397.4','Akustiker','S'],['397.5','Fachkoordinator','S'],['397.6','Gebäudeautomationsingenieur','S'],['397.7','Fassadeningenieur','S'],['398','Spezialisten 2','P'],['398.2','Bauökonom','S'],['398.3','Prüfingenieur','S'],['398.4','Umweltingenieur','S'],['398.5','Brandschutzingenieur','S'],['399','Übriges','P'],['4','Umgebung','H'],['40','Terraingestaltung','G'],['400','Übergangsposition','P'],['401','Erdbewegungen','P'],['401.0','Baustelleneinrichtung','S'],['401.1','Erdarbeiten','S'],['409','Übriges','P'],['41','Rohbau- und Ausbauarbeiten','G'],['410','Übergangsposition','P'],['411','Baumeisterarbeiten','P'],['411.0','Baustelleneinrichtung','S'],['411.1','Gerüste','S'],['411.2','Böschungs- und Uferverbaungen','S'],['411.3','Baumeisteraushub','S'],['411.4','Kanalisationen ausserhalb Gebäude','S'],['411.5','Beton- und Stahlbetonarbeiten','S'],['411.6','Maurerarbeiten','S'],['411.7','Instandsetzungsarbeiten','S'],['411.8','Witterungsbedingte Massnahmen','S'],['413','Übriger Rohbau 1','P'],['413.2','Montagebau in Beton, vorgefertigtem Mauerwerk','S'],['413.3','Montagebau in Stahl','S'],['413.4','Montagebau in Holz','S'],['413.5','Montagebau als Leichtkonstruktion','S'],['413.6','Natur- und Kunststeinarbeiten','S'],['414','Rohbau 2','P'],['414.1','Fenster, Aussentüren, Tore','S'],['414.2','Spenglerarbeiten','S'],['414.3','Blitzschutzanlagen','S'],['414.4','Bedachungsarbeiten','S'],['414.5','Spezielle Dichtungen und Dämmungen','S'],['414.6','Fassadenputze','S'],['414.7','Äussere Oberflächenbehandlungen','S'],['414.8','Äussere Abschlüsse, Sonnenschutzanlagen','S'],['414.9','Arealabschlüsse','S'],['415','Ausbau 1','P'],['416','Ausbau 2','P'],['419','Übriges','P'],['42','Gartenanlagen','G'],['420','Übergangsposition','P'],['421','Gärtnerarbeiten','P'],['422','Einfriedungen','P'],['423','Ausstattungen, Geräte','P'],['424','Spiel- und Sportplätze','P'],['425','Stützmauern','P'],['429','Übriges','P'],['44','Installationen','G'],['440','Übergangsposition','P'],['442','Elektroanlagen','P'],['443','HLK-Anlagen, Gebäudeautomation','P'],['444','Sanitäranlagen','P'],['446','Transportanlagen','P'],['449','Übriges','P'],['45','Leitungen innerhalb Grundstück','G'],['450','Übergangsposition','P'],['452','Kanalisationsleitungen','P'],['453','Elektroleitungen, Gebäudeautomation','P'],['454','Leitungen für HLK-Anlagen','P'],['455','Sanitärleitungen','P'],['456','Nebenarbeiten','P'],['459','Übriges','P'],['46','Trassenbauten','G'],['460','Übergangsposition','P'],['461','Erd- und Unterbau','P'],['463','Oberbau','P'],['464','Entwässerung','P'],['465','Werkleitungen und Kanalisationen','P'],['468','Ausbau','P'],['47','Kunstbauten','G'],['470','Übergangsposition','P'],['471','Baugrube','P'],['472','Tragkonstruktionen','P'],['473','Oberbau','P'],['474','Entwässerung','P'],['475','Werkleitungen und Kanalisationen','P'],['477','Transportanlagen','P'],['478','Ausbau','P'],['48','Untertagbauten','G'],['480','Übergangsposition','P'],['481','Vortrieb','P'],['482','Auskleidungen, Gewölbe','P'],['483','Oberbau','P'],['484','Entwässerung und Wasserversorgung','P'],['485','Werkleitungen und Kanalisationen','P'],['487','Transportanlagen','P'],['488','Ausbau','P'],['49','Honorare','G'],['490','Übergangsposition','P'],['491','Architekt','P'],['492','Bauingenieur','P'],['493','Elektroingenieur','P'],['494','HLK-Ingenieur','P'],['495','Sanitäringenieur','P'],['496','Landschaftsarchitekt','P'],['497','Spezialisten 1','P'],['497.1','Geologie, Geotechniker','S'],['497.2','Innenarchitekt','S'],['497.3','Bauphysiker','S'],['497.4','Akustiker','S'],['497.5','Fachkoordinator','S'],['498','Spezialisten 2','P'],['498.2','Bauökonom','S'],['498.4','Umweltingenieur','S'],['499','Übriges','P'],['5','Baunebenkosten','H'],['50','Wettbewerbskosten','G'],['500','Übergangsposition','P'],['501','Wettbewerbe','P'],['509','Übriges','P'],['51','Bewilligungen, Gebühren','G'],['510','Übergangsposition','P'],['511','Bewilligungen, Gebühren','P'],['512','Anschlussgebühren','P'],['512.0','Kanalisation','S'],['512.1','Elektrizität','S'],['512.2','Kommunikation','S'],['512.3','Gas','S'],['512.4','Wasser','S'],['512.5','Fernheizung','S'],['512.6','Radio, Fernsehen','S'],['519','Übriges','P'],['52','Dokumentation und Präsentation','G'],['520','Übergangsposition','P'],['521','Muster, Materialprüfungen','P'],['521.0','Muster','S'],['521.1','Materialprüfungen','S'],['522','Modelle','P'],['523','Fotos','P'],['524','Vervielfältigungen, Plandokumente','P'],['525','Dokumentation','P'],['529','Übriges','P'],['53','Versicherungen','G'],['530','Übergangsposition','P'],['531','Bauzeitversicherungen','P'],['532','Spezialversicherungen','P'],['533','Selbstbehalt in Schadenfällen während der Bauzeit','P'],['539','Übriges','P'],['54','Finanzierung ab Baubeginn','G'],['540','Übergangsposition','P'],['541','Errichten von Hypotheken auf','P'],['543','Baukreditzinsen, Bankspesen','P'],['544','Baurechtszinsen','P'],['545','Eigenkapitalzinsen','P'],['546','Liegenschaftssteuer während der Bauzeit','P'],['548','Rückvergütungen','P'],['549','Übriges','P'],['55','Bauherrenleistungen','G'],['550','Übergangsposition','P'],['557','Betriebsplanung','P'],['558','Projektleitung, Projektbegleitung','P'],['559','Übriges','P'],['56','Übrige Baunebenkosten','G'],['560','Übergangsposition','P'],['561','Bewachung durch Dritte','P'],['562','Entschädigungen, Nutzerkosten, Ersatzabgaben','P'],['562.1','Nachbar- und Mieterentschädigungen','S'],['562.2','Einkauf Schutzraum','S'],['562.3','Ersatzabgabe Parkplätze','S'],['562.9','Übriges','S'],['563','Miete von fremdem Grund','P'],['564','Gutachten','P'],['565','Reisespesen','P'],['566','Grundsteinlegung, Aufrichte, Einweihung','P'],['567','Anwaltskosten, Gerichtskosten','P'],['568','Baureklame','P'],['569','Übriges','P'],['57','Mehrwertsteuer (MWST)','G'],['570','Übergangsposition (MWST)','P'],['571','Grundstück (MWST)','P'],['572','Vorbereitungsarbeiten (MWST)','P'],['573','Gebäude (MWST)','P'],['574','Betriebseinrichtungen (MWST)','P'],['575','Umgebung (MWST)','P'],['576','Baunebenkosten (MWST)','P'],['579','Ausstattung (MWST)','P'],['58','Rückstellungen und Reserven','G'],['580','Übergangsposition','P'],['581','Rückstellungen für zu erwartende Kosten','P'],['582','Rückstellungen für Teuerung','P'],['583','Reserven für Unvorhergesehenes','P'],['589','Übriges','P'],['59','Übergangskonten für Honorare','G'],['590','Übergangsposition','P'],['598','Spezialisten','P'],['598.0','Bauherrenberater','S'],['598.1','FM-Berater','S'],['598.6','Verkaufsaufwendungen','S'],['599','Übriges','P'],['6','Reserve','H'],['7','Reserve','H'],['8','Reserve','H'],['9','Ausstattung','H'],['90','Möbel','G'],['900','Übergangsposition','P'],['902','Garderobeneinrichtungen, Gestelle und dgl.','P'],['908','Sporteinrichtungen','P'],['909','Übriges','P'],['91','Beleuchtungskörper','G'],['910','Übergangsposition','P'],['919','Übriges','P'],['92','Textilien','G'],['920','Übergangsposition','P'],['921','Vorhänge und Innendekorationsarbeiten','P'],['929','Übriges','P'],['93','Geräte, Apparate','G'],['930','Übergangsposition','P'],['939','Übriges','P'],['94','Kleininventar','G'],['940','Übergangsposition','P'],['949','Übriges','P'],['96','Transportmittel','G'],['960','Übergangsposition','P'],['969','Übriges','P'],['97','Verbrauchsmaterial','G'],['970','Übergangsposition','P'],['979','Übriges','P'],['98','Kunst am Bau','G'],['980','Übergangsposition','P'],['989','Übriges','P'],['99','Honorare','G'],['990','Übergangsposition','P'],['991','Architekt','P'],['992','Bauingenieur','P'],['993','Elektroingenieur','P'],['994','HLK-Ingenieur','P'],['995','Sanitäringenieur','P'],['996','Landschaftsarchitekt','P'],['997','Spezialisten 1','P'],['997.0','Geometer','S'],['997.2','Innenarchitekt','S'],['997.3','Bauphysiker','S'],['997.4','Akustiker','S'],['998','Spezialisten 2','P'],['998.2','Bauökonom','S'],['999','Übriges','P']];
 // BKP_CRB2017: [Nummer, Bezeichnung, Ebene] – Ebene: H=Hauptgruppe, G=Gruppe, P=Position, S=Sub-Position.
@@ -5484,7 +5574,7 @@ function put(s,o){
   const key=s+':'+o.id, h=SYNC_STORES.includes(s)?_quickHash(o):null;
   const marke=(h!==null && typeof cloudMerken==='function' && (_syncHashes[key]!==h || _offenMem.has(key))) ? cloudMerken(s,o.id,'upsert') : null;
   return putLocal(s,o).then(saved=>{
-    if(marke) cloudUpsert(s,saved,marke).then(ok=>{ if(ok){ _syncHashes[key]=h; _persistSyncHashes(); } }); // Hash erst nach BESTÄTIGTEM Erfolg festhalten
+    if(marke) cloudUpsert(s,saved,marke); // hält den Hash erst nach BESTÄTIGTEM Erfolg fest (_uploadRow)
     return saved;
   });
 }
@@ -5917,7 +6007,7 @@ async function _applyServerPlanUpdate(entry){
     toast(`Datei "${_relPathBasename(entry.relPath)}" ist unvollständig/beschädigt - wird NICHT übernommen`,false,true);
     return false;
   }
-  const newV=plan.currentVersion+1;
+  const newV=_naechsteVersion(plan);
   const newVer={v:newV,fileName:_relPathBasename(entry.relPath),pdfData,uploadedAt:nowISO(),
     uploadedBy:`Server-Erkennung (${CURRENT_USER&&CURRENT_USER.name||'?'})`,localFilePath:entry.fullPath};
   plan.versions.push(newVer);
@@ -6047,7 +6137,7 @@ async function _applyPlanSourceUpdate(planId,st){
   const bytes=await b64ToU8(pdfData);
   if(!_looksLikeCompletePdf(bytes)){ console.warn('[Quellabgleich] unvollständige PDF, später erneut:',plan.sourcePath); return; }
   const proj=await get('projects',plan.projectId);
-  const newV=plan.currentVersion+1;
+  const newV=_naechsteVersion(plan);
   const newVer={v:newV,fileName:_relPathBasename(plan.sourcePath.replace(/\\/g,'/')),pdfData,uploadedAt:nowISO(),
     uploadedBy:`Quellabgleich (${CURRENT_USER&&CURRENT_USER.name||'?'})`};
   newVer.localFilePath=await _saveLocalPlanCopy(plan,newVer);
@@ -6068,7 +6158,7 @@ async function _applyPlanSourceUpdate(planId,st){
   if(window.electronAPI.notify){ try{ await window.electronAPI.notify('Bauorbit – Quellabgleich',`"${plan.name}" (${proj?proj.name:''}) neu als v${newV} übernommen.`); }catch(e){} }
   if(state.projectId===plan.projectId && state.module==='plans' && typeof renderPlanList==='function'){
     await renderPlanList();
-    if(state.planId===plan.id && typeof loadPlanRender==='function'){ state.version=newV; await loadPlanRender(); }
+    if(state.planId===plan.id && typeof loadPlanRender==='function'){ state.version=await _versionsNr(plan.id,newVer); await loadPlanRender(); }
   }
 }
 
@@ -6367,6 +6457,28 @@ function _normalizePlan(p){
     p.currentVersion=p.versions[p.versions.length-1].v;
   }
   return p;
+}
+
+// Nächste freie Nummer. Nicht currentVersion+1: nach dem Vereinen zweier Geräte ist die aktuelle nicht immer die höchste.
+function _naechsteVersion(plan){ return Math.max(0,...plan.versions.map(v=>v.v||0))+1; }
+// Beim Hochladen kamen Versionen eines anderen Geräts dazu (siehe _planVereinen). nr: bisherige -> neue Nummer
+function onPlanVereint(plan,nr){
+  const akt=plan.versions.find(v=>v.v===plan.currentVersion);
+  toast(`Plan «${plan.name}»: Versionen von zwei Geräten vereint, aktuell ist v${plan.currentVersion}`,true);
+  const offen=state.planId===plan.id;
+  if(offen && nr.has(state.version)) state.version=nr.get(state.version); // weiterhin dieselbe Datei zeigen
+  if(state.module!=='plans') return;
+  renderPlanList().catch(()=>{});
+  if(offen && document.getElementById('verBtn')){ _planTitel(plan,plan.versions.find(v=>v.v===state.version)||akt); buildVerMenu(plan); }
+}
+// Heutige Nummer einer eben gespeicherten Version: der Upload kann sie inzwischen umnummeriert haben
+async function _versionsNr(planId,ver){
+  const p=await get('plans',planId), v=p&&(p.versions||[]).find(x=>x.uploadedAt===ver.uploadedAt&&x.fileName===ver.fileName);
+  return v?v.v:ver.v;
+}
+function _planTitel(plan,ver){
+  const el=document.getElementById('vtTitle');
+  if(el&&ver)el.innerHTML=`${esc(plan.name)} <span class="ver">v${esc(ver.v)} · ${esc(ver.fileName)}</span>`;
 }
 
 let toastT;
@@ -13186,7 +13298,7 @@ async function renderPlanList(){
       <span class="plan-drag" title="Zum Sortieren ziehen">⠿</span>
       <div class="plan-thumb" id="thumb-${p.id}">PDF</div>
       <div class="plan-meta"><div class="pn">${esc(p.name)}</div>
-        <div class="pv">${esc(cur?cur.fileName:'')} · <span class="ver-badge">v${p.currentVersion}</span></div>
+        <div class="pv">${esc(cur?cur.fileName:'')} · <span class="ver-badge">v${esc(p.currentVersion)}</span></div>
         ${c?`<div class="pcount">● ${c} ${c===1?'Mangel':'Mängel'}</div>`:''}</div>
       <div class="plan-actions">
         <button class="plan-cat" data-catbtn="${p.id}" title="Kategorie zuordnen/verschieben">🗂</button>
@@ -13304,7 +13416,7 @@ async function renderThumb(p){
     // Vorhandene Miniatur fuer die aktuelle Version wiederverwenden statt das PDF neu zu laden/
     // zu rendern (siehe Kommentar oben bei der Funktion - das ist der zentrale Performance-Fix).
     if(p.thumb && p.thumb.v===p.currentVersion && p.thumb.dataUrl){
-      el.innerHTML=`<img src="${p.thumb.dataUrl}" alt="" loading="lazy">`;
+      el.innerHTML=`<img src="${esc(p.thumb.dataUrl)}" alt="" loading="lazy">`;
       return;
     }
     const src=await pdfSourceFor(cur,p); if(!src)return;
@@ -13314,8 +13426,12 @@ async function renderThumb(p){
     await page.render({canvasContext:cv.getContext('2d'),viewport:vp}).promise;
     el.innerHTML='';el.appendChild(cv);
     try{
-      p.thumb={v:p.currentVersion,dataUrl:cv.toDataURL('image/jpeg',0.72)};
-      put('plans',p).catch(()=>{}); // bewusst nicht awarten - Anzeige nicht verzoegern
+      // Frisch lesen: während des Zeichnens kann eine Version dazugekommen oder umnummeriert worden sein
+      const f=await get('plans',p.id), fc=f&&(f.versions||[]).find(v=>v.v===f.currentVersion);
+      if(fc&&fc.uploadedAt===cur.uploadedAt&&fc.fileName===cur.fileName){
+        f.thumb={v:f.currentVersion,dataUrl:cv.toDataURL('image/jpeg',0.72)};
+        put('plans',f).catch(()=>{}); // bewusst nicht awarten - Anzeige nicht verzoegern
+      }
     }catch(e){}
   }catch(e){}
 }
@@ -13433,7 +13549,7 @@ async function _performPlanUpload(files,asVersionOf){
       // Als neue Version eines bestehenden Plans anhängen (Marker bleiben erhalten)
       const plan=await get('plans',asVersionOf[i]);if(!plan)continue;
       _normalizePlan(plan);
-      const newV=plan.currentVersion+1;
+      const newV=_naechsteVersion(plan);
       const newVer={v:newV,fileName:f.name,pdfData:b64,uploadedAt:nowISO(),uploadedBy:CURRENT_USER.name};
       newVer.localFilePath=await _saveLocalPlanCopy(plan,newVer);
       plan.versions.push(newVer);
@@ -13474,7 +13590,7 @@ function _openDuplicatePlanDialog(files,dupes){
         const looksNewer=curDate&&d.newDate&&d.newDate.getTime()>new Date(curDate).getTime();
         return `<div class="card" style="padding:12px 14px;margin-bottom:8px">
         <div style="font-weight:700;font-size:13.5px;margin-bottom:6px">${esc(d.name)}</div>
-        <div style="font-size:12px;color:var(--muted);margin-bottom:4px">Bereits vorhanden: v${d.match.currentVersion} · ${d.match.versions.length} Version(en) · hochgeladen am ${fmtDT(curDate)}</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:4px">Bereits vorhanden: v${esc(d.match.currentVersion)} · ${d.match.versions.length} Version(en) · hochgeladen am ${fmtDT(curDate)}</div>
         <div style="font-size:12px;margin-bottom:8px;color:${looksNewer?'#2f7d54':'var(--muted)'}">${d.newDate?`Neue Datei: ${d.newDateSource} vom ${fmtDT(d.newDate)}`:'Neue Datei: kein Datum ermittelbar'}${looksNewer?' — sieht nach einer neueren Version aus':''}</div>
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:4px"><input type="radio" name="dupchoice-${d.i}" value="version" checked> Als neue Version übernehmen <span style="color:var(--muted)">(Mängel-Marker bleiben erhalten)</span></label>
         <label style="display:flex;align-items:center;gap:6px;font-size:13px;margin-bottom:4px"><input type="radio" name="dupchoice-${d.i}" value="new"> Trotzdem als separaten, neuen Plan hochladen</label>
@@ -13506,7 +13622,7 @@ document.getElementById('updateFileInput').onchange=async e=>{
     _normalizePlan(plan);
     const b64=await fileToB64(f);
     await _validatePlanFileOrThrow(f,b64);
-    const newV=plan.currentVersion+1;
+    const newV=_naechsteVersion(plan);
     const newVer={v:newV,fileName:f.name,pdfData:b64,uploadedAt:nowISO(),uploadedBy:CURRENT_USER.name};
     newVer.localFilePath=await _saveLocalPlanCopy(plan,newVer);
     plan.versions.push(newVer);
@@ -13515,8 +13631,10 @@ document.getElementById('updateFileInput').onchange=async e=>{
     const planDefs=(await byProject('defects')).filter(d=>d.planId===plan.id);
     // Planausschnitte für alle Marker auf neuer Version neu erzeugen
     for(const d of planDefs){d.excerpt=await cropPlanAround(plan,d.rx,d.ry,d.num,d.status,d.page);await put('defects',d);}
-    toast(`Plan auf v${newV} aktualisiert · ${planDefs.length} Marker erhalten`,true);
-    state.version=newV;await renderPlanList();await loadPlanRender();
+    const nr=await _versionsNr(plan.id,newVer);
+    toast(`Plan auf v${nr} aktualisiert · ${planDefs.length} Marker erhalten`,true);
+    if(state.planId===plan.id) state.version=nr;
+    await renderPlanList();await loadPlanRender();
   }catch(err){
     console.error('[Plan-Aktualisierung]',err);
     toast('Aktualisieren fehlgeschlagen: '+(err.message||'unbekannter Fehler'),false,true);
@@ -13543,8 +13661,7 @@ async function loadPlanRender(){
   if(!plan){toast('Plan nicht gefunden');return;}
   _normalizePlan(plan);
   const ver=plan.versions.find(v=>v.v===state.version)||plan.versions.find(v=>v.v===plan.currentVersion);
-  const titleEl=document.getElementById('vtTitle');
-  if(titleEl)titleEl.innerHTML=`${esc(plan.name)} <span class="ver">v${ver.v} · ${esc(ver.fileName)}</span>`;
+  _planTitel(plan,ver);
   const src=await pdfSourceFor(ver,plan);
   if(!src){toast('Plan-Datei nicht verfügbar (weder lokal noch in der Cloud gefunden – bitte Plan erneut hochladen)',false,true);return;}
   try{ state.pdfDoc=await _loadPdfDoc(src); }
@@ -14966,7 +15083,7 @@ function buildVerMenu(plan){
   btn.onclick=()=>{
     let m=document.getElementById('verPop');if(m){m.remove();return;}
     m=document.createElement('div');m.className='ver-list';m.id='verPop';
-    m.innerHTML=plan.versions.slice().reverse().map(v=>`<button class="${v.v===state.version?'cur':''}" data-v="${v.v}">Version v${v.v}${v.v===plan.currentVersion?' (aktuell)':''}<small>${esc(v.fileName)} · ${fmtDate(v.uploadedAt)} · ${esc(v.uploadedBy)}</small></button>`).join('');
+    m.innerHTML=plan.versions.slice().reverse().map(v=>`<button class="${v.v===state.version?'cur':''}" data-v="${esc(v.v)}">Version v${esc(v.v)}${v.v===plan.currentVersion?' (aktuell)':''}<small>${esc(v.fileName)} · ${fmtDate(v.uploadedAt)} · ${esc(v.uploadedBy)}</small></button>`).join('');
     btn.parentElement.appendChild(m);
     m.querySelectorAll('button').forEach(b=>b.onclick=async()=>{state.version=+b.dataset.v;m.remove();state.pageNum=1;await loadPlanRender();});
   };
@@ -23980,10 +24097,26 @@ async function _autoPrefetchProjectPlans(projectId){
     };
     await Promise.all(Array.from({length:Math.min(CONCURRENCY,jobs.length)},worker));
     const touched=new Set(jobs.map(j=>j.p.id));
-    for(const p of plans){ if(touched.has(p.id)) await putLocal('plans',p); }
+    for(const p of plans){ if(touched.has(p.id)) await _planPdfVorhalten(p); }
     if(state.projectId===projectId && typeof _updateOfflineToggleState==='function') _updateOfflineToggleState();
   }catch(e){ console.warn('[Automatisches Vorhalten fehlgeschlagen]',e.message); }
   finally{ _autoPrefetchInFlight.delete(projectId); }
+}
+// Schreibt nur die geladenen PDF-Daten in den aktuellen Datensatz. Während des Ladens (Sekunden bis Minuten) kann der
+// Plan geändert worden sein, der alte Stand darf das nicht überschreiben.
+function _planPdfVorhalten(p){
+  return new Promise((res,rej)=>{
+    const st=tx('plans','readwrite'), r=st.get(p.id);
+    r.onsuccess=()=>{
+      const lok=r.result; if(!lok||!Array.isArray(lok.versions)) return;
+      const key='plans:'+p.id, bestaetigt=_syncHashes[key]!==undefined&&_syncHashes[key]===_quickHash(lok);
+      lok.versions.forEach(v=>{ const q=p.versions.find(x=>x.pdfData&&x.pdfUrl&&x.pdfUrl===v.pdfUrl); if(q&&!v.pdfData) v.pdfData=q.pdfData; });
+      // Nur Vorhalten, keine Änderung: bestätigten Hash mitführen, sonst gilt der Plan als hier bearbeitet
+      if(bestaetigt){ _syncHashes[key]=_quickHash(lok); _persistSyncHashes(); }
+      st.put(lok);
+    };
+    st.transaction.oncomplete=res; st.transaction.onerror=st.transaction.onabort=rej;
+  });
 }
 async function _toggleProjectOffline(){
   const track=document.getElementById('offlineSwitchTrack');
@@ -23993,13 +24126,14 @@ async function _toggleProjectOffline(){
   try{
     const plans=await byProject('plans');
     if(currentlyOn){
-      // Ausschalten: lokal zwischengespeicherte PDF-Daten wieder entfernen (Speicher freigeben) -
+      // Ausschalten: lokal zwischengespeicherte PDF-Daten wieder entfernen (Speicher freigeben), aber nur
+      // hochgeladene (pdfUrl) - sonst wäre die einzige Kopie weg -
       // die Cloud-Adresse bleibt erhalten, der Plan kann jederzeit wieder online geöffnet werden.
       let removed=0;
       for(const p of plans){
         if(!Array.isArray(p.versions))continue;
         let changed=false;
-        for(const v of p.versions){ if(v.pdfData){ v.pdfData=null; changed=true; removed++; } }
+        for(const v of p.versions){ if(v.pdfData&&v.pdfUrl){ v.pdfData=null; changed=true; removed++; } }
         if(changed) await putLocal('plans',p);
       }
       toast(removed?`${removed} Plan-Dokument(e) nicht mehr offline vorgehalten`:'Keine offline vorgehaltenen Pläne vorhanden');
@@ -24050,7 +24184,7 @@ async function _toggleProjectOffline(){
       if(labelEl&&origLabel!==null)labelEl.textContent=origLabel;
       // Betroffene Pläne (auch bei Teilfehlern) einmal lokal speichern
       const touched=new Set(jobs.map(j=>j.p.id));
-      for(const p of plans){ if(touched.has(p.id)) await putLocal('plans',p); }
+      for(const p of plans){ if(touched.has(p.id)) await _planPdfVorhalten(p); }
       if(total){
         toast(failed?`${done} von ${total} Plan-Dokumenten offline verfügbar gemacht (${failed} fehlgeschlagen - z.B. wegen langsamer Verbindung)`:`${done} Plan-Dokument(e) offline verfügbar gemacht`,!failed,!!failed);
       }else{
