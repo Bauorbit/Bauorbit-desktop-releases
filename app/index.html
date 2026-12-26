@@ -3844,13 +3844,13 @@ function cloudIsAdmin(email){
   return a && email && email.trim().toLowerCase()===a;
 }
 // Tabellen, die in die Cloud synchronisiert werden (entspricht STORES ohne 'app')
-const CLOUD_TABLES = ['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','schedules','costplans','todos','trash'];
+const CLOUD_TABLES = ['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','schedules','costplans','costitems','todos','trash'];
 // Tabellen, die erst mit einer neueren Version hinzugekommen sind und in Supabase evtl. noch nicht
 // angelegt wurden (SQL muss manuell im Supabase SQL Editor ausgeführt werden). Solange eine solche
 // Tabelle fehlt, bleiben die Daten lokal erhalten, es gibt KEINE rote Fehler-Pille und vor allem wird
 // die Tabelle NICHT im Live-Sync abonniert - ein Abo auf eine fehlende Tabelle würde sonst den
 // gesamten Realtime-Kanal (alle Tabellen) in einen Fehlerzustand bringen.
-const CLOUD_OPTIONAL_TABLES = ['schedules','costplans','trash','todos'];
+const CLOUD_OPTIONAL_TABLES = ['schedules','costplans','costitems','trash','todos'];
 const _cloudMissingTables = new Set();
 const _cloudPresentTables = new Set();
 function _isMissingTableErr(e){
@@ -4236,13 +4236,29 @@ async function cloudDelete(table,id,marke){
     _cloudOk();
   }catch(e){ if(_isMissingTableErr(e)){ _cloudMissingTables.add(table); return; } console.warn('[Cloud] delete fehlgeschlagen:',e.message); _cloudErr('Löschen fehlgeschlagen ('+table+'): '+e.message); }
 }
+// Holt eine ganze Tabelle, seitenweise: Der Server liefert höchstens 1000 Zeilen auf einmal (je nach Einstellung weniger).
+// Ergebnis ist immer vollständig oder null: Was fehlt, hält cloudSyncDown() für anderswo gelöscht und löscht es lokal.
+// Ob alles da ist, sagt die Gesamtzahl des Servers. Eine kurze Seite allein beweist es nicht.
+// Jede weitere Seite beginnt mit der letzten Zeile der vorherigen. Steht dort eine andere, wurde inzwischen etwas
+// gelöscht oder eingefügt und die Seiten passen nicht zusammen: abbrechen, der nächste Abgleich holt es nach.
+const CLOUD_SEITE=1000;
 async function cloudPullAll(table){
   if(!cloudEnabled()) return null;
   try{
-    const {data,error}=await _withTimeout(_sb.from(table).select('*'),20000,'Herunterladen ('+table+')');
-    if(error) throw error;
+    const zeilen=[];
+    for(;;){
+      const ab=Math.max(0,zeilen.length-1);
+      const {data,error,count}=await _withTimeout(_sb.from(table).select('*',{count:'exact'}).order('id').range(ab,ab+CLOUD_SEITE-1),20000,'Herunterladen ('+table+')');
+      if(error) throw error;
+      if(!Array.isArray(data)) throw new Error('Antwort ohne Daten ('+table+')');
+      if(zeilen.length && (!data.length||data[0].id!==zeilen[ab].id)) throw new Error('Während des Abrufs geändert ('+table+')');
+      const neu=zeilen.length?data.slice(1):data;
+      for(const z of neu) zeilen.push(z);
+      if(typeof count==='number' ? zeilen.length>=count : !neu.length) break;
+      if(!neu.length) throw new Error('Unvollständig: '+zeilen.length+' von '+count+' Zeilen ('+table+')');
+    }
     _cloudMissingTables.delete(table); _cloudPresentTables.add(table);
-    return (data||[]).map(_fromRow);
+    return zeilen.map(_fromRow);
   }catch(e){
     if(_isMissingTableErr(e)){ _cloudMissingTables.add(table); _cloudPresentTables.delete(table); console.warn('[Cloud] Tabelle "'+table+'" fehlt in Supabase (SQL noch nicht ausgeführt) - wird übersprungen.'); return null; }
     console.warn('[Cloud] pull fehlgeschlagen:',e.message); return null;
@@ -5452,8 +5468,8 @@ let CURRENT_USER={name:'', initials:'?', email:'', role:''};
 // Sichtbare Build-Version – bei jeder Auslieferung hochzählen. Zeigt sich in der Kopfzeile und
 // auf dem Anmeldebildschirm, damit sich auf jedem Gerät sofort prüfen lässt, ob wirklich der
 // aktuelle Stand geladen wurde (statt bei "unterschiedlichem Stand"-Problemen zu raten).
-const BUILD_VERSION='2026-12-25.47';
-const APP_VERSION='1.32.2'; // Versionsnummer wie Installer/Mobile (unauffällig unten in der Seitenleiste angezeigt)
+const BUILD_VERSION='2026-12-26.48';
+const APP_VERSION='1.33.0'; // Versionsnummer wie Installer/Mobile (unauffällig unten in der Seitenleiste angezeigt)
 let CURRENT_AUTH=null; // aktueller Cloud-Login (Auth-User), null = nicht eingeloggt
 const BKP_CRB2017=[['0','Grundstück','H'],['00','Vorstudien','G'],['000','Übergangsposition','P'],['001','Grundstücksbeurteilung, Machbarkeitsstudien','P'],['002','Vermessung, Vermarkung','P'],['003','Geotechnische und weitere Gutachten','P'],['003.1','Baugrund','S'],['003.2','Grundwasser','S'],['003.3','Altlasten','S'],['003.4','Weitere Gutachten','S'],['004','Quartierplankosten, Richtplankosten','P'],['006','Umweltverträglichkeitsprüfung','P'],['009','Übriges','P'],['01','Grundstücks- bzw. Baurechtserwerb','G'],['010','Übergangsposition','P'],['011','Grundstückserwerb','P'],['012','Baurechtserwerb','P'],['013','Brandmauereinkauf','P'],['018','Sanierung Altlasten','P'],['019','Übriges','P'],['02','Nebenkosten zu Grundstücks- bzw. Baurechtserwerb','G'],['020','Übergangsposition','P'],['021','Handänderungssteuer','P'],['022','Notariatskosten','P'],['023','Grundbuchgebühren','P'],['024','Anwaltskosten, Gerichtskosten','P'],['025','Vermittlungsprovisionen','P'],['029','Übriges','P'],['03','Abfindungen, Servitute, Beiträge','G'],['030','Übergangsposition','P'],['031','Abfindungen an Mieter und Pächter','P'],['032','Inkonvenienzentschädigungen','P'],['033','Errichtung von Servituten','P'],['034','Ablösung von Servituten','P'],['035','Wirtschaftspatente','P'],['036','Beiträge Melioration','P'],['037','Beiträge Güterzusammenlegung','P'],['038','Perimeterbeiträge','P'],['039','Übriges','P'],['04','Finanzierung vor Baubeginn','G'],['040','Übergangsposition','P'],['041','Errichten von Hypotheken auf Grundstück','P'],['042','Hypothekarzinsen','P'],['043','Baurechtszinsen','P'],['044','Darlehenszinsen','P'],['045','Eigenkapitalzinsen','P'],['046','Grundstücksteuern','P'],['048','Versicherungen bis Baubeginn','P'],['049','Übriges','P'],['05','Leitungen ausserhalb Grundstück','G'],['050','Übergangsposition','P'],['051','Erdarbeiten','P'],['052','Kanalisationsleitungen','P'],['053','Elektroleitungen, Gebäudeautomation','P'],['054','Leitungen für HLK-Anlagen','P'],['055','Sanitärleitungen','P'],['056','Nebenarbeiten','P'],['059','Übriges','P'],['06','Verkehrsanlagen ausserhalb Grundstück','G'],['060','Übergangsposition','P'],['061','Strassen','P'],['062','Bahnen','P'],['063','Wasserwege','P'],['069','Übriges','P'],['09','Honorare','G'],['090','Übergangsposition','P'],['091','Architekt','P'],['092','Bauingenieur','P'],['093','Elektroingenieur','P'],['094','HLK-Ingenieur','P'],['095','Sanitäringenieur','P'],['096','Landschaftsarchitekt','P'],['097','Spezialisten 1','P'],['097.0','Geometer','S'],['097.1','Geologe, Geotechniker','S'],['098','Spezialisten 2','P'],['098.2','Bauökonom','S'],['098.6','Verkaufsaufwendungen','S'],['099','Übriges','P'],['1','Vorbereitungsarbeiten','H'],['10','Bestandsaufnahmen, Baugrunduntersuchungen','G'],['100','Übergangsposition','P'],['101','Bestandsaufnahmen','P'],['101.1','Planaufnahmen','S'],['101.2','Schadstoffuntersuchungen','S'],['101.3','Erschütterungsmessungen','S'],['101.4','Rissprotokolle','S'],['101.5','Bestandsaufnahmen Bausubstanz','S'],['101.6','Bestandsaufnahmen Gebäudetechnik','S'],['101.7','Weitere Aufnahmen','S'],['102','Baugrunduntersuchungen','P'],['103','Grundwasseruntersuchungen','P'],['104','Baugespann','P'],['109','Übriges','P'],['11','Räumungen, Terrainvorbereitungen','G'],['110','Übergangsposition','P'],['111','Rodungen','P'],['112','Rückbau','P'],['112.0','Demontagen','S'],['112.1','Abbrüche','S'],['112.2','Entsorgung spezieller Bauteile','S'],['113','Sanierung Altlasten','P'],['114','Erdbewegungen','P'],['114.0','Baustelleneinrichtung','S'],['114.1','Erdarbeiten','S'],['119','Übriges','P'],['12','Sicherungen, Provisorien','G'],['120','Übergangsposition','P'],['121','Sicherung vorhandener Anlagen','P'],['122','Provisorien','P'],['123','Unterfangungen','P'],['123.0','Baustelleneinrichtungen','S'],['123.1','Gerüste','S'],['123.2','Spezielle Unterfangungsarbeiten','S'],['123.3','Erdarbeiten','S'],['123.4','Kanalisationen','S'],['123.5','Beton- und Stahlbetonarbeiten','S'],['123.6','Mauerarbeiten','S'],['129','Übriges','P'],['13','Gemeinsame Baustelleneinrichtung','G'],['130','Übergangsposition','P'],['131','Abschrankungen','P'],['132','Zufahrten, Plätze','P'],['133','Büro Bauleitung','P'],['134','Unterkünfte, Verpflegungseinrichtungen','P'],['135','Provisorische Installationen','P'],['135.0','Kanalisationen','S'],['135.1','Elektro','S'],['135.2','HLK-Anlagen, Gebäudeautomation','S'],['135.3','Wasser','S'],['135.4','Telekommunikation','S'],['136','Kosten für Energie, Wasser und dgl.','P'],['137','Provisorische Abschlüsse und Abdeckungen','P'],['138','Sortierung Bauabfälle','P'],['139','Übriges','P'],['14','Anpassungen an bestehenden Bauten','G'],['140','Übergangsposition','P'],['141','Terraingestaltung, Rohbau 1','P'],['141.0','Erdarbeiten','S'],['141.1','Baumeisterarbeiten','S'],['141.2','Montagebau in Beton, vorgefertigtem Mauerwerk','S'],['141.3','Montagebau in Stahl','S'],['141.4','Montagebau in Holz','S'],['141.5','Montagebau als Leichtkonstruktion','S'],['141.6','Natur- und Kunststeinarbeiten','S'],['142','Rohbau 2','P'],['142.1','Fenster, Aussentüren, Tore','S'],['142.2','Spenglerarbeiten','S'],['142.3','Blitzschutzinstallationen','S'],['142.4','Bedachungsarbeiten','S'],['142.5','Spezielle Dichtungen und Dämmungen','S'],['142.6','Fassadenputze','S'],['142.7','Äussere Oberflächenbehandlungen','S'],['142.8','Äussere Abschlüsse, Sonnenschutzanlagen','S'],['143','Elektroanlagen','P'],['144','HLK-Anlagen, Gebäudeautomation','P'],['145','Sanitäranlagen','P'],['146','Transportanlagen, Lageranlagen','P'],['147','Ausbau 1','P'],['147.1','Gipserarbeiten','S'],['147.2','Metallbauarbeiten','S'],['147.3','Schreinerarbeiten','S'],['147.4','Innere Spezialverglasungen','S'],['147.5','Schliessanlagen','S'],['147.6','Innere Abschlüsse','S'],['147.7','Elementwände','S'],['148','Ausbau 2','P'],['148.1','Bodenbeläge','S'],['148.2','Wandbeläge, Wandbekleidungen','S'],['148.3','Deckenbekleidungen','S'],['148.4','Hafnerarbeiten','S'],['148.5','Innere Oberflächenbehandlungen','S'],['148.6','Bautrocknung','S'],['148.7','Baureinigung','S'],['148.8','Gärtnerarbeiten','S'],['149','Übriges','P'],['15','Anpassungen an bestehenden Erschliessungsanlagen','G'],['150','Übergangsposition','P'],['151','Erdarbeiten','P'],['152','Kanalisationsleitungen','P'],['153','Elektroleitungen, Gebäudeautomation','P'],['154','Leitungen für HLK-Anlagen','P'],['155','Sanitärleitungen','P'],['156','Nebenarbeiten','P'],['159','Übriges','P'],['16','Anpassungen an bestehenden Verkehrsanlagen','G'],['160','Übergangsposition','P'],['161','Strassen','P'],['162','Bahnen','P'],['163','Wasserwege','P'],['169','Übriges','P'],['17','Spezialtiefbau','G'],['170','Übergangsposition','P'],['171','Pfähle','P'],['172','Baugrubenabschlüsse','P'],['173','Aussteifungen','P'],['174','Anker','P'],['175','Grundwasserabdichtungen','P'],['176','Wasserhaltung','P'],['176.0','Offene Wasserhaltung','S'],['176.1','Grundwasserabsenkungen','S'],['177','Baugrundverbesserungen','P'],['178','Nebenarbeiten','P'],['179','Übriges','P'],['19','Honorare','G'],['190','Übergangsposition','P'],['191','Architekt','P'],['192','Bauingenieur','P'],['193','Elektroingenieur','P'],['194','HLK-Ingenieur','P'],['195','Sanitäringenieur','P'],['196','Landschaftsarchitekt','P'],['197','Spezialisten 1','P'],['197.0','Geometer','S'],['197.1','Geologe, Geotechniker','S'],['197.2','Fachkoordinator','S'],['197.6','Gebäudeautomationsingenieur','S'],['198','Spezialisten 2','P'],['198.2','Bauökonom','S'],['198.5','Brandschutzingenieur','S'],['199','Übriges','P'],['2','Gebäude','H'],['20','Baugrube','G'],['200','Übergangsposition','P'],['201','Baugrubenaushub','P'],['201.0','Baustelleneinrichtung','S'],['201.1','Erdarbeiten','S'],['201.2','Kontaminiertes Material','S'],['209','Übriges','P'],['21','Rohbau 1','G'],['210','Übergangsposition','P'],['211','Baumeisterarbeiten','P'],['211.0','Baustelleneinrichtung','S'],['211.1','Gerüste','S'],['211.3','Baumeisteraushub','S'],['211.4','Kanalisationen im Gebäude','S'],['211.5','Beton- und Stahlbetonarbeiten','S'],['211.6','Mauerarbeiten','S'],['211.7','Instandsetzungsarbeiten','S'],['211.8','Witterungsbedingte Massnahmen','S'],['212','Montagebau in Beton, vorgefertigtem Mauerwerk','P'],['212.0','Baustelleneinrichtung','S'],['212.1','Gerüste','S'],['212.2','Elemente aus Beton','S'],['212.3','Elemente aus vorgefertigtem Mauerwerk','S'],['212.4','Elemente aus Porenbeton','S'],['213','Montagebau in Stahl','P'],['213.0','Baustelleneinrichtung','S'],['213.1','Gerüste','S'],['213.2','Stahlkonstruktionen','S'],['213.5','Äussere Bekleidungen','S'],['214','Montagebau in Holz','P'],['214.0','Baustelleneinrichtung','S'],['214.1','Zimmerarbeiten','S'],['214.2','Ingenieurholzbau','S'],['214.3','Holzelementbau','S'],['214.4','Äussere Bekleidungen, Gesimse, Treppen','S'],['214.5','Gerüste','S'],['214.6','Geneigte Dächer, Unterkonstruktionen','S'],['215','Montagebau als Leichtkonstruktion','P'],['215.0','Baustelleneinrichtung','S'],['215.1','Gerüste','S'],['215.2','Fassadenbau','S'],['215.4','Traggerippe','S'],['215.5','Äussere Bekleidungen','S'],['216','Natur- und Kunststeinarbeiten','P'],['216.0','Natursteinarbeiten','S'],['216.1','Kunststeinarbeiten','S'],['217','Schutzraumabschlüsse','P'],['219','Übriges','P'],['22','Rohbau 2','G'],['220','Übergangsposition','P'],['221','Fenster, Aussentüren, Tore','P'],['221.0','Fenster aus Holz-Metall','S'],['221.1','Fenster aus Holz','S'],['221.2','Fenster aus Kunststoff','S'],['221.3','Fenster aus Stahl','S'],['221.4','Fenster aus Aluminium','S'],['221.5','Aussentüren, Tore aus Holz','S'],['221.6','Aussentüren, Tore aus Metall','S'],['221.7','Schaufensteranlagen','S'],['221.8','Spezielle äussere lichtdurchlässige Bauteile','S'],['221.9','Metallbaufertigteile','S'],['222','Spenglerarbeiten','P'],['223','Bedachungsarbeiten','P'],['224','Deckungen','P'],['224.0','Deckungen geneigte Dächer','S'],['224.1','Dichtungsbeläge Flachdächer','S'],['224.2','Glaseinbauten in geneigten Dächern','S'],['224.3','Gerüste','S'],['224.4','Spezielle Dichtungen und Dämmungen','S'],['225','Fugendichtungen','P'],['225.0','Fugendichtungen','S'],['225.1','Spezielle Dämmungen','S'],['225.2','Spezielle Feuchtigkeitsabdichtungen','S'],['225.3','Brandschutzbekleidungen und dgl.','S'],['225.4','Fassadenputze','S'],['226','Gerüste','P'],['226.0','Aussenputze','S'],['226.1','Verputzte Aussenwärmedämmungen','S'],['226.2','Äussere Oberflächenbehandlungen','S'],['227','Äussere Oberflächenbehandlungen','P'],['227.0','Gerüste','S'],['227.1','Äussere Malerarbeiten','S'],['227.2','Äussere Holzschutzarbeiten','S'],['227.3','Äussere Holzbehandlungsarbeiten','S'],['228','Äussere Abschlüsse, Sonnenschutzanlagen','P'],['228.0','Fenster- und Fenstertürläden','S'],['228.1','Rollläden','S'],['228.2','Lamellenstoren (Raffstoren)','S'],['228.3','Markisen','S'],['228.4','Blendschutzanlagen','S'],['228.5','Insektenschutz','S'],['228.6','Äussere bewegliche Gitterabschlüsse','S'],['229','Übriges','P'],['23','Elektroanlagen','G'],['230','Übergangsposition','P'],['231','Starkstromanlagen','P'],['231.0','Netzersatzanlagen','S'],['231.1','Hoch- und Mittelspannungsanlagen','S'],['231.2','Schaltgerätekombinationen','S'],['231.3','Blindstromkompensations-Anlagen','S'],['231.4','Sicherheitsanlagen','S'],['231.5','Energieerzeugungsanlagen','S'],['231.9','Übriges','S'],['232','Starkstrominstallationen','P'],['232.0','Erschliessungen','S'],['232.1','Erdungen und Schutzpotenzialausgleich','S'],['232.2','Rohranlagen','S'],['232.3','Installationssysteme','S'],['232.4','Haupt- und Steigleitungen','S'],['232.5','Lichtinstallationen','S'],['232.6','Kraftinstallationen','S'],['232.7','HLKS-Installationen','S'],['232.9','Übriges','S'],['233','Leuchten und Lampen','P'],['233.0','Lieferung','S'],['233.1','Montage','S'],['234','Elektrogeräte','P'],['235','Schwachstromanlagen','P'],['235.0','Telekommunikationsanlagen','S'],['235.1','Radio- und Fernsehanlagen','S'],['235.2','Multimediaanlagen','S'],['235.3','Informatikanlagen','S'],['235.4','Kommunikationsanlagen','S'],['235.8','Sicherheitsanlagen','S'],['235.9','Übriges','S'],['236','Schwachstrominstallationen','P'],['236.1','Installationen zu Telekommunikationsanlagen','S'],['236.2','Radio- und Fernsehanlagen','S'],['236.3','Multimedia-Installationen','S'],['236.4','UKV-Installationen','S'],['236.5','Installationen zu Kommunikationsanlagen','S'],['236.6','Audio-, Video- und Uhreninstallationen','S'],['236.7','Sicherheitsinstallationen','S'],['236.8','Brandschutzinstallationen','S'],['236.9','Übriges','S'],['237','Gebäudeautomations-Installationen','P'],['238','Provisorische Installationen','P'],['239','Übriges','P'],['24','HLK-Anlagen, Gebäudeautomation','G'],['240','Übergangsposition','P'],['242','Heizungsanlagen','P'],['242.0','Apparate','S'],['242.1','Leitungen','S'],['242.2','Armaturen, Instrumente','S'],['242.3','Regelung','S'],['242.4','Schaltgerätekombinationen','S'],['242.5','Transport, Montage','S'],['242.6','Dämmungen','S'],['242.7','Unternehmerdienstleistungen','S'],['244','Lufttechnische Anlagen','P'],['244.0','Apparate','S'],['244.1','Leitungen','S'],['244.2','Armaturen, Instrumente','S'],['244.3','Regelung','S'],['244.4','Schaltgerätekombinationen','S'],['244.5','Transport, Montage','S'],['244.6','Dämmungen','S'],['244.7','Unternehmerdienstleistungen','S'],['245','Rauch- und Wärmeabzugsanlagen','P'],['245.0','Apparate','S'],['245.1','Leitungen','S'],['245.2','Armaturen, Instrumente','S'],['245.3','Regelung','S'],['245.4','Schaltgerätekombinationen','S'],['245.5','Transport, Montage','S'],['245.6','Dämmungen','S'],['245.7','Unternehmerdienstleistungen','S'],['246','Kälteanlagen','P'],['246.0','Apparate','S'],['246.1','Leitungen','S'],['246.2','Armaturen, Instrumente','S'],['246.3','Regelung','S'],['246.4','Schaltgerätekombinationen','S'],['246.5','Transport, Montage','S'],['246.6','Dämmungen','S'],['246.7','Unternehmerdienstleistungen','S'],['247','Spezialanlagen','P'],['247.4','Schutzraumbelüftungen','S'],['247.5','Thermische Solaranlagen','S'],['247.6','Spezielle Energieerzeugung','S'],['247.7','Staubsaugeranlagen','S'],['248','Gebäudeautomation','P'],['248.1','Managementebene','S'],['248.2','Automationsebene','S'],['248.3','Feldebene','S'],['248.4','Raumautomation','S'],['248.5','Automationsnetzwerk','S'],['248.6','Schaltgerätekombinationen','S'],['248.7','Integration','S'],['249','Übriges','P'],['25','Sanitäranlagen','G'],['250','Übergangsposition','P'],['251','Allgemeine Sanitärapparate','P'],['251.0','Lieferung','S'],['251.1','Montage','S'],['252','Spezielle Sanitärapparate','P'],['252.0','Lieferung','S'],['252.1','Montage','S'],['253','Versorgungs- und Entsorgungsapparate','P'],['253.0','Wassernachbehandlung','S'],['253.1','Wassererwärmer','S'],['253.2','Abwasserhebeanlagen','S'],['253.3','Druckluftzeuger','S'],['253.6','Thermische Solaranlagen','S'],['254','Sanitärleitungen','P'],['254.1','Kaltwasserleitungen','S'],['254.2','Warmwasserleitungen','S'],['254.3','Drucklufttleitungen','S'],['254.4','Gasleitungen','S'],['254.5','Löschleitungen','S'],['254.6','Leitungen für thermische Solaranlagen','S'],['254.7','Schmutzwasserleitungen','S'],['254.8','Regenwasserleitungen','S'],['254.9','Grundleitungen','S'],['255','Dämmungen','P'],['256','Sanitärinstallationselemente','P'],['256.0','Lieferung','S'],['256.1','Montage','S'],['257','Löschanlagen','P'],['257.1','Sprinkleranlagen','S'],['257.2','Feuerlöschposten','S'],['258','Kücheneinrichtungen','P'],['259','Übriges','P'],['26','Transportanlagen, Lageranlagen','G'],['260','Übergangsposition','P'],['261','Aufzüge','P'],['262','Fahrtreppen, Fahrstei ge','P'],['263','Fassadenreinigungsanlagen','P'],['264','Sonstige Förderanlagen','P'],['265','Hebeeinrichtungen','P'],['266','Parkieranlagen','P'],['269','Übriges','P'],['27','Ausbau 1','G'],['270','Übergangsposition','P'],['271','Gipserarbeiten','P'],['271.0','Innenputze','S'],['271.1','Trockenbauarbeiten','S'],['271.2','Gerüste','S'],['272','Metallbauarbeiten','P'],['272.0','Innentüren aus Metall','S'],['272.1','Metallbaufertigteile','S'],['272.2','Allgemeine Metallbauarbeiten','S'],['272.3','Innere Verglasungen','S'],['272.4','Schutzraumteile','S'],['273','Schreinerarbeiten','P'],['273.0','Innentüren','S'],['273.1','Wandschränke, Gestelle und dgl.','S'],['273.2','Innere Verglasungen','S'],['273.3','Allgemeine Schreinerarbeiten','S'],['274','Innere Spezialverglasungen','P'],['275','Schliessanlagen','P'],['276','Innere Abschlüsse','P'],['276.0','Verdunkelungseinrichtungen','S'],['276.1','Innere bewegliche Gitterabschlüsse','S'],['276.2','Vorhangsysteme','S'],['277','Elementwände','P'],['277.0','Versetzbare Elementwände','S'],['277.1','Schiebe- und Faltwände','S'],['277.2','Fest stehende Elementwände','S'],['278','Beschriftungen, Markierungen, Signaletik','P'],['279','Übriges','P'],['28','Ausbau 2','G'],['280','Übergangsposition','P'],['281','Bodenbeläge','P'],['281.0','Estriche (Unterlagsböden)','S'],['281.1','Fugenlose Bodenbeläge','S'],['281.2','Bodenbeläge aus Kunststoffen, Textilien und dgl.','S'],['281.4','Bodenbeläge aus Naturstein','S'],['281.5','Bodenbeläge aus Kunststein','S'],['281.6','Bodenbeläge aus Holz','S'],['281.7','Bodenbeläge aus Platten','S'],['281.8','Doppelböden','S'],['281.9','Sockel','S'],['282','Wandbeläge, Wandbekleidungen','P'],['282.0','Fugenlose Wandbeläge','S'],['282.1','Tapeziererarbeiten','S'],['282.2','Wandbekleidungen aus Naturstein','S'],['282.3','Wandbekleidungen aus Kunststein','S'],['282.4','Wandbeläge aus Platten','S'],['282.5','Wandbekleidungen aus Holz und Holzwerkstoffen','S'],['282.6','Wandbekleidungen aus Kunststoffen, Textilien und dgl.','S'],['282.7','Gerüste','S'],['283','Deckenbekleidungen','P'],['283.0','Gerüste','S'],['283.1','Deckenbekleidungen aus Metall','S'],['283.2','Deckenbekleidungen aus Gips','S'],['283.3','Deckenbekleidungen aus Mineralfasern','S'],['283.4','Deckenbekleidungen aus Holz und Holzwerkstoffen','S'],['283.5','Deckenbekleidungen aus Kunststoffen, Textilien und dgl.','S'],['284','Hafnerarbeiten','P'],['285','Innere Oberflächenbehandlungen','P'],['285.0','Gerüste','S'],['285.1','Innere Malerarbeiten','S'],['285.2','Innere Holzschutzarbeiten','S'],['285.3','Innere Holzbehandlungsarbeiten','S'],['286','Bautrocknung','P'],['287','Baureinigung','P'],['288','Gärtnerarbeiten (Gebäude)','P'],['289','Übriges','P'],['29','Honorare','G'],['290','Übergangsposition','P'],['291','Architekt','P'],['292','Bauingenieur','P'],['293','Elektroingenieur','P'],['294','HLK-Ingenieur','P'],['295','Sanitäringenieur','P'],['296','Landschaftsarchitekt','P'],['297','Spezialisten 1','P'],['297.0','Geometer','S'],['297.1','Geologe, Geotechniker','S'],['297.2','Innenarchitekt','S'],['297.3','Bauphysiker','S'],['297.4','Akustiker','S'],['297.5','Fachkoordinator','S'],['297.6','Gebäudeautomationsingenieur','S'],['297.7','Fassadeningenieur','S'],['298','Spezialisten 2','P'],['298.2','Bauökonom','S'],['298.3','Prüfingenieur','S'],['298.4','Umweltingenieur','S'],['298.5','Brandschutzingenieur','S'],['299','Übriges','P'],['3','Betriebseinrichtungen','H'],['30','Baugrube','G'],['300','Übergangsposition','P'],['301','Baugruben aushub','P'],['309','Übriges','P'],['31','Rohbau 1','G'],['311','Baumeisterarbeiten','P'],['312','Montagebau in Beton, vorgefertigtem Mauerwerk','P'],['313','Montagebau in Stahl','P'],['314','Montagebau in Holz','P'],['315','Montagebau als Leichtkonstruktion','P'],['316','Natur- und Kunststeinarbeiten','P'],['317','Schutzraumabschlüsse','P'],['319','Übriges','P'],['32','Rohbau 2','G'],['320','Übergangsposition','P'],['321','Fenster, Aussentüren, Tore','P'],['322','Spenglerarbeiten','P'],['323','Blitzschutzanlagen','P'],['324','Bedachungsarbeiten','P'],['325','Spezielle Dichtungen und Dämmungen','P'],['326','Fassadenputze','P'],['327','Äussere Oberflächenbehandlungen','P'],['328','Äussere Abschlüsse, Sonnenschutzanlagen','P'],['329','Übriges','P'],['33','Elektroanlagen','G'],['330','Übergangsposition','P'],['331','Starkstromapparate','P'],['332','Starkstrominstallationen','P'],['333','Leuchten und Lampen','P'],['334','Elektrogeräte','P'],['335','Schwachstromapparate','P'],['336','Schwachstrominstallationen','P'],['337','Gebäudeautomations-Installationen','P'],['338','Provisorische Installationen','P'],['339','Übriges','P'],['34','HLK-Anlagen, Gebäudeautomation','G'],['340','Übergangsposition','P'],['342','Heizungsanlagen','P'],['344','Lufttechnische Anlagen','P'],['345','Rauch- und Wärmeabzugsanlagen','P'],['346','Kälteanlagen','P'],['347','Spezialanlagen','P'],['348','Gebäudeautomation','P'],['349','Übriges','P'],['35','Sanitäranlagen','G'],['350','Übergangsposition','P'],['351','Allgemeine Sanitärapparate','P'],['351.0','Lieferung','S'],['351.1','Montage','S'],['352','Spezielle Sanitärapparate','P'],['352.0','Lieferung','S'],['352.1','Montage','S'],['353','Versorgungs- und Entsorgungsapparate','P'],['353.0','Wassernachbehandlung','S'],['353.1','Wassererwärmer','S'],['353.2','Abwasserhebeanlagen','S'],['353.3','Druckluftzeuger','S'],['353.6','Thermische Solaranlagen','S'],['354','Sanitärleitungen','P'],['354.1','Kaltwasserleitungen','S'],['354.2','Warmwasserleitungen','S'],['354.3','Drucklufttleitungen','S'],['354.4','Gasleitungen','S'],['354.5','Löschleitungen','S'],['354.6','Leitungen für thermische Solaranlagen','S'],['354.7','Schmutzwasserleitungen','S'],['354.8','Regenwasserleitungen','S'],['354.9','Grundleitungen','S'],['355','Dämmungen','P'],['356','Sanitärinstallationselemente','P'],['356.0','Lieferung','S'],['356.1','Montage','S'],['357','Löschanlagen','P'],['357.1','Sprinkleranlagen','S'],['357.2','Feuerlöschposten','S'],['358','Kücheneinrichtungen','P'],['359','Übriges','P'],['36','Transportanlagen, Lageranlagen','G'],['360','Übergangsposition','P'],['361','Aufzüge','P'],['362','Fahrtreppen, Fahrstei ge','P'],['364','Sonstige Förderanlagen','P'],['365','Hebeeinrichtungen','P'],['366','Parkieranlagen','P'],['369','Übriges','P'],['37','Ausbau 1','G'],['370','Übergangsposition','P'],['371','Gipserarbeiten','P'],['372','Metallbauarbeiten','P'],['373','Schreinerarbeiten','P'],['374','Innere Spezialverglasungen','P'],['375','Schliessanlagen','P'],['376','Innere Abschlüsse','P'],['377','Elementwände','P'],['378','Beschriftungen, Markierungen, Signaletik','P'],['379','Übriges','P'],['38','Ausbau 2','G'],['380','Übergangsposition','P'],['381','Bodenbeläge','P'],['382','Wandbeläge, Wandbekleidungen','P'],['383','Deckenbekleidungen','P'],['384','Hafnerarbeiten','P'],['385','Innere Oberflächenbehandlungen','P'],['386','Bautrocknung','P'],['387','Baureinigung','P'],['39','Honorare','G'],['390','Übergangsposition','P'],['391','Architekt','P'],['392','Bauingenieur','P'],['393','Elektroingenieur','P'],['394','HLK-Ingenieur','P'],['395','Sanitäringenieur','P'],['396','Landschaftsarchitekt','P'],['397','Spezialisten 1','P'],['397.0','Geometer','S'],['397.1','Geologe, Geotechniker','S'],['397.2','Innenarchitekt','S'],['397.3','Bauphysiker','S'],['397.4','Akustiker','S'],['397.5','Fachkoordinator','S'],['397.6','Gebäudeautomationsingenieur','S'],['397.7','Fassadeningenieur','S'],['398','Spezialisten 2','P'],['398.2','Bauökonom','S'],['398.3','Prüfingenieur','S'],['398.4','Umweltingenieur','S'],['398.5','Brandschutzingenieur','S'],['399','Übriges','P'],['4','Umgebung','H'],['40','Terraingestaltung','G'],['400','Übergangsposition','P'],['401','Erdbewegungen','P'],['401.0','Baustelleneinrichtung','S'],['401.1','Erdarbeiten','S'],['409','Übriges','P'],['41','Rohbau- und Ausbauarbeiten','G'],['410','Übergangsposition','P'],['411','Baumeisterarbeiten','P'],['411.0','Baustelleneinrichtung','S'],['411.1','Gerüste','S'],['411.2','Böschungs- und Uferverbaungen','S'],['411.3','Baumeisteraushub','S'],['411.4','Kanalisationen ausserhalb Gebäude','S'],['411.5','Beton- und Stahlbetonarbeiten','S'],['411.6','Maurerarbeiten','S'],['411.7','Instandsetzungsarbeiten','S'],['411.8','Witterungsbedingte Massnahmen','S'],['413','Übriger Rohbau 1','P'],['413.2','Montagebau in Beton, vorgefertigtem Mauerwerk','S'],['413.3','Montagebau in Stahl','S'],['413.4','Montagebau in Holz','S'],['413.5','Montagebau als Leichtkonstruktion','S'],['413.6','Natur- und Kunststeinarbeiten','S'],['414','Rohbau 2','P'],['414.1','Fenster, Aussentüren, Tore','S'],['414.2','Spenglerarbeiten','S'],['414.3','Blitzschutzanlagen','S'],['414.4','Bedachungsarbeiten','S'],['414.5','Spezielle Dichtungen und Dämmungen','S'],['414.6','Fassadenputze','S'],['414.7','Äussere Oberflächenbehandlungen','S'],['414.8','Äussere Abschlüsse, Sonnenschutzanlagen','S'],['414.9','Arealabschlüsse','S'],['415','Ausbau 1','P'],['416','Ausbau 2','P'],['419','Übriges','P'],['42','Gartenanlagen','G'],['420','Übergangsposition','P'],['421','Gärtnerarbeiten','P'],['422','Einfriedungen','P'],['423','Ausstattungen, Geräte','P'],['424','Spiel- und Sportplätze','P'],['425','Stützmauern','P'],['429','Übriges','P'],['44','Installationen','G'],['440','Übergangsposition','P'],['442','Elektroanlagen','P'],['443','HLK-Anlagen, Gebäudeautomation','P'],['444','Sanitäranlagen','P'],['446','Transportanlagen','P'],['449','Übriges','P'],['45','Leitungen innerhalb Grundstück','G'],['450','Übergangsposition','P'],['452','Kanalisationsleitungen','P'],['453','Elektroleitungen, Gebäudeautomation','P'],['454','Leitungen für HLK-Anlagen','P'],['455','Sanitärleitungen','P'],['456','Nebenarbeiten','P'],['459','Übriges','P'],['46','Trassenbauten','G'],['460','Übergangsposition','P'],['461','Erd- und Unterbau','P'],['463','Oberbau','P'],['464','Entwässerung','P'],['465','Werkleitungen und Kanalisationen','P'],['468','Ausbau','P'],['47','Kunstbauten','G'],['470','Übergangsposition','P'],['471','Baugrube','P'],['472','Tragkonstruktionen','P'],['473','Oberbau','P'],['474','Entwässerung','P'],['475','Werkleitungen und Kanalisationen','P'],['477','Transportanlagen','P'],['478','Ausbau','P'],['48','Untertagbauten','G'],['480','Übergangsposition','P'],['481','Vortrieb','P'],['482','Auskleidungen, Gewölbe','P'],['483','Oberbau','P'],['484','Entwässerung und Wasserversorgung','P'],['485','Werkleitungen und Kanalisationen','P'],['487','Transportanlagen','P'],['488','Ausbau','P'],['49','Honorare','G'],['490','Übergangsposition','P'],['491','Architekt','P'],['492','Bauingenieur','P'],['493','Elektroingenieur','P'],['494','HLK-Ingenieur','P'],['495','Sanitäringenieur','P'],['496','Landschaftsarchitekt','P'],['497','Spezialisten 1','P'],['497.1','Geologie, Geotechniker','S'],['497.2','Innenarchitekt','S'],['497.3','Bauphysiker','S'],['497.4','Akustiker','S'],['497.5','Fachkoordinator','S'],['498','Spezialisten 2','P'],['498.2','Bauökonom','S'],['498.4','Umweltingenieur','S'],['499','Übriges','P'],['5','Baunebenkosten','H'],['50','Wettbewerbskosten','G'],['500','Übergangsposition','P'],['501','Wettbewerbe','P'],['509','Übriges','P'],['51','Bewilligungen, Gebühren','G'],['510','Übergangsposition','P'],['511','Bewilligungen, Gebühren','P'],['512','Anschlussgebühren','P'],['512.0','Kanalisation','S'],['512.1','Elektrizität','S'],['512.2','Kommunikation','S'],['512.3','Gas','S'],['512.4','Wasser','S'],['512.5','Fernheizung','S'],['512.6','Radio, Fernsehen','S'],['519','Übriges','P'],['52','Dokumentation und Präsentation','G'],['520','Übergangsposition','P'],['521','Muster, Materialprüfungen','P'],['521.0','Muster','S'],['521.1','Materialprüfungen','S'],['522','Modelle','P'],['523','Fotos','P'],['524','Vervielfältigungen, Plandokumente','P'],['525','Dokumentation','P'],['529','Übriges','P'],['53','Versicherungen','G'],['530','Übergangsposition','P'],['531','Bauzeitversicherungen','P'],['532','Spezialversicherungen','P'],['533','Selbstbehalt in Schadenfällen während der Bauzeit','P'],['539','Übriges','P'],['54','Finanzierung ab Baubeginn','G'],['540','Übergangsposition','P'],['541','Errichten von Hypotheken auf','P'],['543','Baukreditzinsen, Bankspesen','P'],['544','Baurechtszinsen','P'],['545','Eigenkapitalzinsen','P'],['546','Liegenschaftssteuer während der Bauzeit','P'],['548','Rückvergütungen','P'],['549','Übriges','P'],['55','Bauherrenleistungen','G'],['550','Übergangsposition','P'],['557','Betriebsplanung','P'],['558','Projektleitung, Projektbegleitung','P'],['559','Übriges','P'],['56','Übrige Baunebenkosten','G'],['560','Übergangsposition','P'],['561','Bewachung durch Dritte','P'],['562','Entschädigungen, Nutzerkosten, Ersatzabgaben','P'],['562.1','Nachbar- und Mieterentschädigungen','S'],['562.2','Einkauf Schutzraum','S'],['562.3','Ersatzabgabe Parkplätze','S'],['562.9','Übriges','S'],['563','Miete von fremdem Grund','P'],['564','Gutachten','P'],['565','Reisespesen','P'],['566','Grundsteinlegung, Aufrichte, Einweihung','P'],['567','Anwaltskosten, Gerichtskosten','P'],['568','Baureklame','P'],['569','Übriges','P'],['57','Mehrwertsteuer (MWST)','G'],['570','Übergangsposition (MWST)','P'],['571','Grundstück (MWST)','P'],['572','Vorbereitungsarbeiten (MWST)','P'],['573','Gebäude (MWST)','P'],['574','Betriebseinrichtungen (MWST)','P'],['575','Umgebung (MWST)','P'],['576','Baunebenkosten (MWST)','P'],['579','Ausstattung (MWST)','P'],['58','Rückstellungen und Reserven','G'],['580','Übergangsposition','P'],['581','Rückstellungen für zu erwartende Kosten','P'],['582','Rückstellungen für Teuerung','P'],['583','Reserven für Unvorhergesehenes','P'],['589','Übriges','P'],['59','Übergangskonten für Honorare','G'],['590','Übergangsposition','P'],['598','Spezialisten','P'],['598.0','Bauherrenberater','S'],['598.1','FM-Berater','S'],['598.6','Verkaufsaufwendungen','S'],['599','Übriges','P'],['6','Reserve','H'],['7','Reserve','H'],['8','Reserve','H'],['9','Ausstattung','H'],['90','Möbel','G'],['900','Übergangsposition','P'],['902','Garderobeneinrichtungen, Gestelle und dgl.','P'],['908','Sporteinrichtungen','P'],['909','Übriges','P'],['91','Beleuchtungskörper','G'],['910','Übergangsposition','P'],['919','Übriges','P'],['92','Textilien','G'],['920','Übergangsposition','P'],['921','Vorhänge und Innendekorationsarbeiten','P'],['929','Übriges','P'],['93','Geräte, Apparate','G'],['930','Übergangsposition','P'],['939','Übriges','P'],['94','Kleininventar','G'],['940','Übergangsposition','P'],['949','Übriges','P'],['96','Transportmittel','G'],['960','Übergangsposition','P'],['969','Übriges','P'],['97','Verbrauchsmaterial','G'],['970','Übergangsposition','P'],['979','Übriges','P'],['98','Kunst am Bau','G'],['980','Übergangsposition','P'],['989','Übriges','P'],['99','Honorare','G'],['990','Übergangsposition','P'],['991','Architekt','P'],['992','Bauingenieur','P'],['993','Elektroingenieur','P'],['994','HLK-Ingenieur','P'],['995','Sanitäringenieur','P'],['996','Landschaftsarchitekt','P'],['997','Spezialisten 1','P'],['997.0','Geometer','S'],['997.2','Innenarchitekt','S'],['997.3','Bauphysiker','S'],['997.4','Akustiker','S'],['998','Spezialisten 2','P'],['998.2','Bauökonom','S'],['999','Übriges','P']];
 // BKP_CRB2017: [Nummer, Bezeichnung, Ebene] – Ebene: H=Hauptgruppe, G=Gruppe, P=Position, S=Sub-Position.
@@ -5511,17 +5527,18 @@ let _sharpTimer=null;
 const MAX_PLAN_CANVAS_DIM=10000;
 
 /* ---------- IndexedDB ---------- */
-const STORES=['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','app','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','syncHistory','schedules','costplans','todos','trash'];
+const STORES=['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','app','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','syncHistory','schedules','costplans','costitems','todos','trash'];
 // Welche Stores werden in die Cloud gespiegelt (alle ausser 'app' = nur lokale Einstellungen, 'syncHistory' = rein lokales Sync-Protokoll der Desktop-App)
-const SYNC_STORES=['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','schedules','costplans','todos','trash'];
+const SYNC_STORES=['projects','plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','users','files','honorars','baubeschriebe','takeoffs','bkpOverrides','contactsDirectory','orgSettings','categories','portalTokens','schedules','costplans','costitems','todos','trash'];
 function openDB(){return new Promise((res,rej)=>{
   // Version 12: neuer rein lokaler Store 'syncHistory' (Offline-Synchronisierungs-Verlauf, Desktop-App - Offline-Dokumentenspeicher)
   // Version 13: neuer Store 'schedules' (Modul Terminplan, Cloud-Tabelle 'schedules')
   // Version 14: neuer Store 'trash' (Papierkorb für alle Löschungen, Cloud-Tabelle 'trash')
   // Version 15: neuer Store 'costplans' (Modul Kostenplanung, Cloud-Tabelle 'costplans')
   // Version 16: neuer Store 'todos' (interne Pendenzenliste, büroweit, Cloud-Tabelle 'todos')
+  // Version 17: neuer Store 'costitems' (Modul Kostenkontrolle, ein Datensatz je Beleg, Cloud-Tabelle 'costitems')
   // 01.12.2026: DB heisst 'bauorbit' (vorher 'bauview2'). Neu angelegt -> alte Daten einmalig übernehmen.
-  const r=indexedDB.open('bauorbit',16);
+  const r=indexedDB.open('bauorbit',17);
   let settled=false, _neuAngelegt=false;
   const timeout=setTimeout(()=>{
     if(settled)return;
@@ -5583,7 +5600,7 @@ function _isTombstoned(s,id){ try{ const t=JSON.parse(localStorage.getItem('bauo
 // ---------- Papierkorb: jede Löschung wird vorher gesichert (30 Tage wiederherstellbar) ----------
 const TRASH_EXCLUDE=['trash','syncHistory','app'];
 const TRASH_DAYS=30;
-const TRASH_LABELS={projects:'Projekt',plans:'Plan',defects:'Mangel',contacts:'Unternehmer',protocols:'Protokoll',acceptances:'Abnahme',checklists:'Prüfplan',workorders:'Regieauftrag',journal:'Baujournal',notes:'Aktennotiz',users:'Benutzer',files:'Datei',honorars:'Honorarofferte',baubeschriebe:'Baubeschrieb',takeoffs:'Ausmass',bkpOverrides:'BKP-Anpassung',contactsDirectory:'Firmenverzeichnis',orgSettings:'Einstellung',categories:'Kategorien',portalTokens:'Portal-Zugang',schedules:'Terminplan',costplans:'Kostenplan',todos:'Pendenz'};
+const TRASH_LABELS={projects:'Projekt',plans:'Plan',defects:'Mangel',contacts:'Unternehmer',protocols:'Protokoll',acceptances:'Abnahme',checklists:'Prüfplan',workorders:'Regieauftrag',journal:'Baujournal',notes:'Aktennotiz',users:'Benutzer',files:'Datei',honorars:'Honorarofferte',baubeschriebe:'Baubeschrieb',takeoffs:'Ausmass',bkpOverrides:'BKP-Anpassung',contactsDirectory:'Firmenverzeichnis',orgSettings:'Einstellung',categories:'Kategorien',portalTokens:'Portal-Zugang',schedules:'Terminplan',costplans:'Kostenplan',costitems:'Kostenkontrolle',todos:'Pendenz'};
 let _trashBatch=null,_trashBatchT=null,_trashBatchItems=[],_trashRestoring=false,_trashQuiet=0;
 function _trashLabel(s,r){
   const t=v=>v==null?'':String(v).trim();
@@ -5606,7 +5623,7 @@ function _trashBatchDone(){
 }
 function _trashUndoBar(items){
   document.querySelectorAll('.undo-bar').forEach(x=>x.remove());
-  const main=items.find(x=>x.store!=='defects'&&x.store!=='categories')||items[0];
+  const main=items.find(x=>x.store==='projects')||items.find(x=>x.store!=='defects'&&x.store!=='categories')||items[0];
   const b=document.createElement('div'); b.className='undo-bar';
   b.innerHTML=`<span>🗑 ${esc(TRASH_LABELS[main.store]||main.store)} „${esc(main.label)}" gelöscht${items.length>1?` (+${items.length-1} zugehörige)`:''}</span><button type="button" data-u="undo">↶ Rückgängig</button><button type="button" data-u="open">Papierkorb</button><button type="button" data-u="x" title="Schliessen">×</button>`;
   document.body.appendChild(b);
@@ -5616,7 +5633,7 @@ function _trashUndoBar(items){
     else if(u==='open') navigate('trash'); };
 }
 async function _trashRestore(entries){
-  const order=['projects','categories','plans','schedules','costplans'];
+  const order=['projects','categories','plans','schedules','costplans','costitems'];
   const list=[...entries].sort((a,b)=>{ const ia=order.indexOf(a.store), ib=order.indexOf(b.store); return (ia<0?9:ia)-(ib<0?9:ib); });
   let n=0; _trashRestoring=true;
   try{
@@ -11303,6 +11320,8 @@ function _kpMoreMenu(anchor){
   document.querySelectorAll('.kp-menu').forEach(x=>x.remove());
   const items=[
     {l:'📌 Stand dieser Phase festhalten',fn:()=>_kpSnapshot()},
+    ...(roleCanSee('kostenkontrolle')?[_kpPh(p.phase).tiefe===3?{l:'✅ Als Budget bewilligen (Kostenkontrolle)',fn:()=>_kkApprove(p)}
+      :{l:'✅ Als Budget bewilligen: erst ab Kostenvoranschlag (Phase 32 oder 41)',off:true}]:[]),
     {l:'⧉ Kostenplan duplizieren (Variante)',fn:async()=>{const c=JSON.parse(JSON.stringify(p));c.id=uid();c.name=(p.name||'Kostenplan')+' (Kopie)';c.createdAt=nowISO();c.updatedAt=nowISO();await put('costplans',c);_kp.planId=c.id;_kp.plan=null;await renderKostenplanung();toast('Kopie erstellt',true);}},
     {l:'↺ Alle Anpassungen der Positionen zurücksetzen',fn:()=>{p.rows={};_kp.editing=null;_kpRerender();toast('Positionen zurückgesetzt',true);}},
     {l:'🗑 Kostenplan löschen',danger:true,fn:async()=>{const ok=await confirmDelete('costplans',p.id,p.name||'Kostenplan',null);if(ok){_kp.plan=null;_kp.planId=null;renderKostenplanung();}}}
@@ -11310,7 +11329,7 @@ function _kpMoreMenu(anchor){
   const m=document.createElement('div');m.className='kp-menu';
   const r=anchor.getBoundingClientRect();
   m.style.cssText=`position:fixed;top:${r.bottom+4}px;right:${Math.max(8,window.innerWidth-r.right)}px;z-index:900;background:#fff;border:1px solid var(--line);border-radius:10px;box-shadow:var(--shadow);padding:5px;min-width:260px;display:flex;flex-direction:column`;
-  items.forEach(it=>{const b=document.createElement('button');b.textContent=it.l;b.style.cssText=`text-align:left;padding:8px 10px;border-radius:7px;font-size:13px;${it.danger?'color:#b42318':''}`;b.onmouseenter=()=>b.style.background='#f1f2f4';b.onmouseleave=()=>b.style.background='';b.onclick=()=>{m.remove();it.fn();};m.appendChild(b);});
+  items.forEach(it=>{const b=document.createElement('button');b.textContent=it.l;b.style.cssText=`text-align:left;padding:8px 10px;border-radius:7px;font-size:13px;${it.danger?'color:#b42318':it.off?'opacity:.5;cursor:not-allowed':''}`;b.disabled=!!it.off;b.onmouseenter=()=>b.style.background='#f1f2f4';b.onmouseleave=()=>b.style.background='';b.onclick=()=>{m.remove();it.fn();};m.appendChild(b);});
   document.body.appendChild(m);
   setTimeout(()=>document.addEventListener('click',function h(ev){if(!m.contains(ev.target)){m.remove();document.removeEventListener('click',h);}}),0);
 }
@@ -11982,6 +12001,768 @@ function _kpSiaTake(){
   _kp.view='plan';_kpRerender();toast('Übernommen: '+set.join(', '),true);
 }
 
+/* ============================================================
+   MODUL: KOSTENKONTROLLE (Stufe 1)
+   Budget (bewilligter Kostenvoranschlag oder von Hand), Verträge, Nachträge und Prognose je BKP.
+   Speicher: Store 'costitems', ein Datensatz je Beleg. kind: budget, verschiebung, bkp, vertrag, nachtrag.
+   Beträge: vertrag/nachtrag exkl. MwSt plus Satz; budget, verschiebung und Restbedarf von Hand inkl. MwSt.
+   Gerundet wird erst in der Anzeige. Einzige Rechenquelle für Bildschirm, PDF und Excel: _kkCalc.
+   Präfix _kk…/KK_…
+   ============================================================ */
+const _kk={pid:null,tab:'ov',open:null,items:[],contacts:[],plans:0,tree:null,C:null,pendingRemote:false};
+const KK_ARTEN=['Werkvertrag','Auftrag','Gebühr'];
+const KK_STATUS={offen:'offen',bewilligt:'bewilligt',abgelehnt:'abgelehnt'};
+const KK_OHNE='-';  // Schlüssel für Beträge ganz ohne BKP
+const KK_REST='?';  // Sammelzeile «Nicht zugeordnet»
+const KK_HINT='Restbedarf: Budget minus Verträge und Nachträge, mindestens 0, oder von Hand gesetzt. Minderkosten erscheinen erst, wenn das BKP fertig vergeben oder der Restbedarf von Hand tiefer gesetzt ist. Offene Nachträge zählen voll, abgelehnte nicht. Zwischen den BKP wird nicht ausgeglichen. Die nicht beanspruchte Reserve (BKP 583) ist in der Prognose enthalten. Rundungsdifferenzen möglich.';
+const KK_MITGLIEDER='Alle Projektmitglieder können Budget, Verträge und Nachträge sehen und ändern.';
+const KK_MAX=1e9; // grösster Betrag je Eingabe
+const KK_ZUGROSS='Der Betrag ist zu gross. Höchstens CHF 1 Mrd. je Eingabe.';
+
+/* ---------- Zahlen ---------- */
+const _kkChf=v=>_kpFmt(Math.round(v)||0);
+const _kkFr=v=>_kpFmt(Math.round((+v||0)*100)/100||0,2);
+const _kkVz=v=>(Math.round(v)>0?'+':'')+_kkChf(v);
+// r: Zeile mit abw und abwP. Kleine Abweichungen, die auf 0.0 % runden, bleiben erkennbar.
+const _kkPct=r=>{if(r.abwP==null)return '–';const x=Math.round(r.abwP*10)/10||0,a=Math.round(r.abw);if(!x&&a)return a>0?'< 0.1 %':'> -0.1 %';return (x>0?'+':'')+_kpFmt(x,1)+' %';};
+const _kkHeute=()=>{const d=new Date();return new Date(d-d.getTimezoneOffset()*6e4).toISOString().slice(0,10);};
+const _kkBewilligt=b=>fmtDate(b.bewilligtAm||b.approvedAt); // approvedAt = Klickzeitpunkt, bestimmt nur, welches Budget gilt
+const _kkIn=v=>v==null||v===''?'':(+v).toLocaleString('de-CH',{maximumFractionDigits:2});
+// Eingabe → Zahl. Leer = '', ungültig = NaN. Kennt 500'000.50, 500’000.–, −5'000 (langes Minus) und CHF.
+function _kkNum(v){
+  let s=String(v==null?'':v).replace(/CHF|Fr\./gi,'').replace(/[\s'’‘`´]/g,'').replace(/[.,][-–—−]+$/,'').replace(/[−–—]/g,'-');
+  if(!s)return '';
+  if(/^[-+]?\d{1,3}([.,]\d{3})+$/.test(s))s=s.replace(/[.,]/g,'');else s=s.replace(',','.');
+  return /^[-+]?(\d+(\.\d*)?|\.\d+)$/.test(s)?+s:NaN;
+}
+
+/* ---------- Rechenkern (reine Funktionen, ohne DOM) ---------- */
+// «211 Baumeisterarbeiten», «211.1 …» → «211». Anderes bleibt als Text stehen und gilt als unbekannt.
+function _kkKey(raw){
+  const s=String(raw==null?'':raw).trim().replace(/^BKP(?=[\s.:\-\d]|$)[\s.:\-]*/i,'');if(!s)return KK_OHNE;
+  const m=s.match(/^(\d{1,3})(?!\d)/);return m?m[1]:s.split(/\s+/)[0].slice(0,20);
+}
+// Eigener Baum aus dem ganzen BKP-Katalog samt projekteigenen Nummern (_KPN kennt 48, 57, 58, 59 nicht).
+// ov: projekteigene Anpassungen {nr:{action,name}}. Ausgeblendete Nummern bleiben, damit nichts verloren geht.
+function _kkTree(ov){
+  const N=Object.create(null),roots=[],o=ov||{};
+  const add=(c,n)=>{
+    if(N[c])return;
+    let par=null;for(let i=c.length-1;i>0;i--)if(N[c.slice(0,i)]){par=c.slice(0,i);break;}
+    if(!par&&!/^\d$/.test(c))return;
+    N[c]={c,n,par,lvl:par?N[par].lvl+1:1,kids:[]};(par?N[par].kids:roots).push(c);
+  };
+  const L=BKP_CRB2017.filter(x=>x[2]!=='S').map(([c,n])=>[c,o[c]&&o[c].action==='edit'&&o[c].name?o[c].name:n]);
+  KP_DATA.bkp.forEach(r=>L.push([r[0],r[1]]));
+  Object.values(o).forEach(x=>{if(x.action==='add'&&x.nr)L.push([_kkKey(x.nr),x.name||'']);});
+  L.sort((a,b)=>a[0].length-b[0].length).forEach(x=>add(x[0],x[1]));
+  const cmp=(a,b)=>a.localeCompare(b);roots.sort(cmp);Object.values(N).forEach(n=>n.kids.sort(cmp));
+  return {N,roots};
+}
+// Gültig ist das zuletzt bewilligte Budget, ältere sind Verlauf.
+function _kkBudgets(items){
+  const k=x=>[x.approvedAt||'',x.createdAt||'',x.id||''].join('|');
+  return items.filter(x=>x.kind==='budget').sort((a,b)=>k(a)<k(b)?1:-1);
+}
+const _kkSum=r=>{const p=r.parts||[];return r.total!=null&&isFinite(+r.total)?+r.total:p.reduce((s,x)=>s+(+x.v||0),0);};
+const _kkInkl=r=>_kkSum(r)*(1+(+r.mwst||0)/100);
+/* Gerechnet wird auf der untersten Stufe, auf der ein Budget liegt; Buchungen auf Unternummern ohne eigenes
+   Budget zehren an diesem Budget (z. B. Budget auf 90, Vertrag auf 901). Danach nur noch nach oben summieren. */
+function _kkCalc(items,tree){
+  const N=Object.create(null),roots=[...tree.roots,KK_REST],warn=[];
+  const mk=(c,n,par,lvl,kids)=>N[c]={c,n,par,lvl,kids,b0:0,bv:0,hasB:false,vt:0,nb:0,no:0,rest:0,rec:null,docs:[],booked:false};
+  Object.values(tree.N).forEach(n=>mk(n.c,n.n,n.par,n.lvl,[...n.kids]));
+  mk(KK_REST,'Nicht zugeordnet',null,1,[]);
+  const node=(raw,name)=>{const c=_kkKey(raw);if(!N[c]){
+    // Unbekannte Nummer, deren Obergruppe das Budget trägt (901 → 90): dort zurechnen
+    if(/^\d+$/.test(c))for(let i=c.length-1;i>0;i--){const p=c.slice(0,i);if(!N[p])continue;if(!holder(p))break;mk(c,name||'BKP '+c,p,N[p].lvl+1,[]);N[p].kids.push(c);N[p].kids.sort();return N[c];}
+    mk(c,c===KK_OHNE?'Ohne BKP':(name||'BKP '+c),KK_REST,2,[]);N[KK_REST].kids.push(c);}return N[c];};
+  const holder=c=>{for(let x=c;x;x=N[x].par)if(N[x].hasB)return x;return null;};
+  const chf=v=>'CHF '+_kkChf(v)+' inkl. MwSt';
+  const doc=r=>r.title||(r.kind==='vertrag'?'Vertrag':'Nachtrag');
+  // Budget und Verschiebungen
+  const budget=_kkBudgets(items)[0]||null;
+  if(budget){
+    // Kurze Nummern zuerst, damit das Resultat nicht von der Reihenfolge abhängt (90 vor 901)
+    const len=x=>_kkKey(x).length;
+    [...(budget.rows||[])].sort((a,b)=>len(a.bkp)-len(b.bkp)).forEach(r=>{const n=node(r.bkp,r.n);n.b0+=+r.v||0;n.hasB=true;});
+    const mv=[];
+    items.filter(x=>x.kind==='verschiebung'&&x.budgetId===budget.id).flatMap(x=>[[x.von,-(+x.v||0)],[x.nach,+x.v||0]]).sort((a,b)=>len(a[0])-len(b[0])).forEach(([raw,v])=>{const n=node(raw);mv.push([N[holder(n.c)||n.c],v]);});
+    items.filter(x=>x.kind==='verschiebung'&&x.budgetId===budget.id).forEach(x=>[x.von,x.nach].forEach(raw=>{const c=_kkKey(raw);if(_kkBudgetUnter(budget,{N},c).length)warn.push(`${doc(x)}: Das Budget von BKP ${c} liegt auf den Unternummern, dort wirkt sie nicht. Bitte eine Unternummer wählen.`);}));
+    mv.forEach(([n,v])=>{n.bv+=v;n.hasB=true;});
+  }
+  // Verträge und Nachträge
+  const vs=new Set(items.filter(x=>x.kind==='vertrag').map(x=>x.id));
+  items.filter(x=>x.kind==='vertrag'||x.kind==='nachtrag').forEach(r=>{
+    if(r.kind==='nachtrag'&&!vs.has(r.vertragId))warn.push(doc(r)+': Der Vertrag dazu fehlt. '+(r.status==='abgelehnt'?'Abgelehnt, zählt nicht.':'Der Nachtrag zählt weiter mit.'));
+    if(r.kind==='nachtrag'&&r.status==='abgelehnt')return;
+    const f=1+(+r.mwst||0)/100,feld=r.kind==='vertrag'?'vt':(r.status==='bewilligt'?'nb':'no');
+    const buche=(raw,v)=>{const n=node(raw);n[feld]+=v*f;n.booked=true;n.docs.push({id:r.id,v:v*f});};
+    const parts=r.parts||[];parts.forEach(p=>{buche(p.bkp,+p.v||0);if(_kkKey(p.bkp)===KK_OHNE&&+p.v)warn.push(doc(r)+': Es fehlt ein BKP, '+chf(p.v*f)+' unter «Nicht zugeordnet».');});
+    const d=_kkSum(r)-parts.reduce((s,p)=>s+(+p.v||0),0);
+    if(Math.abs(d)>=0.005){buche('',d);warn.push(doc(r)+(parts.length?': Die Aufteilung stimmt nicht mit der Summe überein, Differenz':': Es fehlt ein BKP,')+' '+chf(d*f)+' unter «Nicht zugeordnet».');}
+  });
+  items.filter(x=>x.kind==='bkp').forEach(r=>{if(r.fertig||r.rest!=null||r.note)node(r.bkp).rec=r;});
+  N[KK_REST].kids.sort().forEach(k=>{const n=N[k],v=n.vt+n.nb+n.no;if(k===KK_OHNE)return;
+    if(n.booked)warn.push(`BKP ${k}: nicht im Katalog, ${chf(v)} unter «Nicht zugeordnet».`);
+    if(n.hasB)warn.push(`BKP ${k}: nicht im Katalog, Budget ${chf(n.b0+n.bv)} unter «Nicht zugeordnet».`);});
+  // Restbedarf je Rechenstufe
+  const geb=Object.create(null);
+  Object.values(N).forEach(n=>{n.unit=holder(n.c)||n.c;geb[n.unit]=(geb[n.unit]||0)+n.vt+n.nb+n.no;});
+  const tiefer=n=>n.kids.some(k=>N[k].hasB||tiefer(N[k]));
+  Object.values(N).forEach(n=>{
+    n.budgetTiefer=tiefer(n);n.fertigVon=null;
+    for(let x=n.par;x;x=N[x].par)if(N[x].rec&&N[x].rec.fertig){n.fertigVon=x;break;}
+    n.fertig=!!(n.fertigVon||(n.rec&&n.rec.fertig));
+    n.restOk=n.unit===n.c&&(n.hasB||!n.budgetTiefer);
+    const hand=n.rec&&n.rec.rest!=null?Math.max(0,+n.rec.rest||0):null;
+    n.restHand=hand!=null&&n.restOk&&!n.fertig;
+    if(hand!=null&&!n.restOk)warn.push(`BKP ${n.c}: Der Restbedarf von Hand wirkt nicht, weil das Budget auf ${n.unit!==n.c?'BKP '+n.unit:'den Unternummern'} liegt.`);
+    if(n.unit!==n.c&&n.rec&&n.rec.fertig&&!n.fertigVon)warn.push(`BKP ${n.c}: «fertig vergeben» wirkt nicht, weil das Budget auf BKP ${n.unit} liegt. Bitte dort setzen.`);
+    if(n.unit!==n.c||n.fertig)n.rest=0;
+    else if(n.restHand)n.rest=hand;
+    else n.rest=n.hasB?Math.max(0,n.b0+n.bv-geb[n.c]):0;
+    const zuviel=geb[n.c]+n.rest-(n.b0+n.bv);
+    if(n.restHand&&n.hasB&&zuviel>=0.5)warn.push(`BKP ${n.c}: Verträge, Nachträge und der Restbedarf von Hand (CHF ${_kkChf(hand)}) liegen zusammen CHF ${_kkChf(zuviel)} über dem Budget. Stimmt der Handwert noch?`);
+  });
+  const restUnten=n=>n.kids.some(k=>N[k].rest>=0.5||restUnten(N[k]));
+  Object.values(N).forEach(n=>{if(n.booked&&!n.hasB&&n.unit===n.c&&n.budgetTiefer&&restUnten(n))warn.push(`BKP ${n.c}: direkt gebucht, das Budget liegt aber auf den Unternummern. Dort bleibt Restbedarf stehen, bis sie «fertig vergeben» sind.`);});
+  // Nach oben summieren: T = Zeile samt Unternummern, own = nur direkt auf dieser Nummer
+  const fin=t=>{t.geb=t.vt+t.nb+t.no;t.prog=t.geb+t.rest;t.abw=t.prog-t.b;t.abwP=t.b>=0.5?t.abw/t.b*100:null;return t;};
+  const S=['b','vt','nb','no','rest'];
+  const up=c=>{
+    const n=N[c];n.own=fin({b:n.b0+n.bv,vt:n.vt,nb:n.nb,no:n.no,rest:n.rest});
+    n.direkt=n.hasB||n.booked||n.rest!==0;
+    const t={};S.forEach(k=>t[k]=n.own[k]);let any=n.direkt||!!n.rec;
+    n.kids.forEach(k=>{up(k);S.forEach(s=>t[s]+=N[k].T[s]);any=any||N[k].any;});
+    n.any=any;n.T=fin(t);
+  };
+  const total={};S.forEach(k=>total[k]=0);
+  roots.forEach(c=>{up(c);S.forEach(k=>total[k]+=N[c].T[k]);});
+  return {N,roots,budget,warn,total:fin(total)};
+}
+// Zeilen für Bildschirm, PDF und Excel. open: Set der aufgeklappten BKP, ohne = alles.
+function _kkRows(C,open){
+  const out=[];
+  const walk=c=>{
+    const n=C.N[c];if(!n.any)return;
+    const kids=n.kids.filter(k=>C.N[k].any),fremd=n.unit!==n.c;
+    out.push(Object.assign({c,code:c===KK_REST||c===KK_OHNE?'':c,n:n.n,lvl:Math.min(3,n.lvl),hasK:!!kids.length,fremd,node:n},n.T));
+    if(!kids.length||(open&&!open.has(c)))return;
+    if(n.direkt){const teil=kids.some(k=>C.N[k].unit===n.unit);out.push(Object.assign({c,code:c===KK_REST?'':c,n:(n.booked?'Direkt auf BKP ':'Budget BKP ')+c,lvl:Math.min(3,n.lvl+1),direkt:true,fremd:fremd||(n.hasB&&teil),zeigB:n.hasB,node:n},n.own));}
+    kids.forEach(walk);
+  };
+  C.roots.forEach(walk);
+  return out;
+}
+// Zeile, bei der ein Restbedarf von Hand gekennzeichnet wird
+const _kkHand=r=>!!r.node&&r.node.restHand&&(r.direkt||!r.hasK||!r.node.direkt);
+// BKP mit Budget unterhalb von c, wenn c selber keines hat: Eine Verschiebung auf c hätte dort keine Wirkung
+function _kkBudgetUnter(budget,tree,c){
+  const ks=[...new Set((budget.rows||[]).map(x=>_kkKey(x.bkp)))];if(ks.includes(c))return [];
+  return ks.filter(k=>{for(let x=tree.N[k]&&tree.N[k].par;x;x=tree.N[x].par)if(x===c)return true;return false;}).sort();
+}
+// Budget-Zeilen aus einem 3-stelligen Kostenplan. Summe = Total des Kostenplans, Reserve auf BKP 583.
+function _kkFromPlan(p){
+  _kpTree();
+  const C=_kpCalc(p,3),rows=[],leaf=[];
+  // Hat keine Unternummer einen Verteilschlüssel oder eigenen Wert, legt der Kostenplan alles auf die erste
+  // Unternummer. Solche Gruppen (z. B. 90) kommen 2-stellig ins Budget.
+  const leer=n=>n.lvl===2&&n.kids.every(k=>!(parseFloat(_KPN[k].sh)||0)&&!(p.rows||{})[k]);
+  const walk=c=>{const n=_KPN[c];if(n.lvl>=3||!n.kids.length||leer(n))leaf.push(c);else n.kids.forEach(walk);};
+  _KPROOTS.forEach(walk);
+  leaf.forEach(c=>{const v=C.V[c]||0;if(v)rows.push({bkp:c,n:_KPN[c].n,v});});
+  if(C.R){const r=rows.find(x=>x.bkp==='583');if(r)r.v+=C.R;else rows.push({bkp:'583',n:'Reserven für Unvorhergesehenes',v:C.R});}
+  return {rows,reserve:C.R,total:C.total,summe:rows.reduce((s,x)=>s+x.v,0)};
+}
+
+/* ---------- Speichern ---------- */
+const _kkWer=()=>(typeof CURRENT_USER!=='undefined'&&CURRENT_USER&&CURRENT_USER.name)||'';
+// Schreibt nur die übergebenen Felder auf den neusten Stand des Datensatzes (ein anderes Gerät kann ihn geändert haben)
+async function _kkPut(id,pid,kind,felder){
+  const jetzt=nowISO(),alt=await get('costitems',id);
+  const r=Object.assign({id,projectId:pid,kind,createdAt:jetzt,createdBy:_kkWer()},alt,felder,{updatedAt:jetzt});
+  await put('costitems',r);return r;
+}
+// Rückfrage mit eigenen Knöpfen über dem offenen Fenster. knoepfe: [[Wert,Text]], der letzte ist der Hauptknopf.
+function _kkFrage(titel,zeilen,knoepfe){return new Promise(res=>{
+  const w=subModal(`<div class="modal-head"><h3>${esc(titel)}</h3></div><div class="modal-body" style="gap:8px;font-size:14px;line-height:1.5">${zeilen.map(z=>`<div>${esc(z)}</div>`).join('')}</div><div class="modal-foot">${knoepfe.map(([k,l],i)=>`<button class="btn ${i===knoepfe.length-1?'btn-primary':'btn-ghost'}" data-kkq="${k}">${esc(l)}</button>`).join('')}</div>`);
+  w.addEventListener('click',e=>{if(e.target===w){e.stopImmediatePropagation();return;}const b=e.target.closest('[data-kkq]');if(b){closeSubModal(w);res(b.dataset.kkq);}},true);
+});}
+// Speichert einen Beleg. Wurde er inzwischen anderswo gelöscht: neu anlegen (neue ID, alle Felder bleiben) oder verwerfen.
+// neuId gilt je Fenster: Bricht das Speichern in der Mitte ab, setzt der zweite Versuch denselben neuen Beleg fort.
+async function _kkSichern(alt,pid,kind,felder,neuId){
+  const angefangen=await get('costitems',neuId);
+  if(!alt||(!angefangen&&await get('costitems',alt.id)))return _kkPut(alt?alt.id:neuId,pid,kind,felder).then(()=>true);
+  if(!angefangen){
+    const mit={vertrag:'Nachträge',budget:'Verschiebungen'}[kind];
+    const a=await _kkFrage('Inzwischen gelöscht',[`«${alt.title||'Der Eintrag'}» wurde auf einem anderen Gerät gelöscht, während er hier offen war.`,'Mit den Eingaben hier neu anlegen oder verwerfen?',...(mit?[`Mitgelöschte ${mit} werden nicht neu angelegt, sie bleiben im Papierkorb.`]:[])],[['zurueck','Zurück'],['weg','Verwerfen'],['neu','Neu anlegen']]);
+    if(a==='zurueck')return false;if(a==='weg')return 'weg';
+  }
+  const id=neuId;await _kkPut(id,pid,kind,Object.assign({},alt,{id},felder));
+  // Was noch auf den alten Beleg zeigt, umhängen
+  const feld={vertrag:'vertragId',budget:'budgetId'}[kind];
+  if(feld)for(const x of (await all('costitems')).filter(y=>y.projectId===pid&&y[feld]===alt.id))await _kkPut(x.id,pid,x.kind,{[feld]:id});
+  return true;
+}
+// BKP-Datensatz: feste ID je Projekt und BKP, wird nie gelöscht, nur geleert
+function _kkBkpPut(pid,c,felder){
+  const n=_kk.C&&_kk.C.N[c];
+  return _kkPut('kk_bkp_'+pid+'_'+c,pid,'bkp',Object.assign({bkp:c,title:`BKP ${c} ${n?n.n:''}`.trim()},felder));
+}
+async function _kkDelAll(recs){for(const r of recs)await del('costitems',r.id);closeModal();await renderKostenkontrolle();}
+
+/* ---------- Abgleich ---------- */
+function _kkBusy(){
+  const a=document.activeElement,root=document.getElementById('kkRoot');
+  if(a&&root&&root.contains(a)&&/^(INPUT|SELECT|TEXTAREA)$/.test(a.tagName)&&a.type!=='checkbox')return true;
+  const mr=document.getElementById('modalRoot');return !!(mr&&mr.innerHTML.trim());
+}
+async function _kkOnRemote(table){
+  if(!['costitems','contacts','projects','bkpOverrides','plans'].includes(table))return;
+  if(state.module!=='kostenkontrolle')return;
+  if(_kkBusy()){_kk.pendingRemote=true;return;}
+  await renderKostenkontrolle();
+}
+function _kkClose(){closeModal();if(_kk.pendingRemote&&state.module==='kostenkontrolle')renderKostenkontrolle();}
+
+/* ---------- Stile ---------- */
+function _kkEnsureStyles(){
+  if(document.getElementById('kkStyles'))return;
+  const st=document.createElement('style');st.id='kkStyles';
+  st.textContent=`
+#kkRoot .mod-body>*{flex-shrink:0}
+.kk-hint{font-size:12px;color:var(--muted);line-height:1.6}
+.kk-num{font-variant-numeric:tabular-nums;white-space:nowrap;text-align:right}
+.kk-up{color:#b3261e}
+#kkRoot .stat-grid{grid-template-columns:repeat(4,minmax(0,1fr))}
+#kkRoot .stat-card .num{font-size:24px}
+#kkRoot .stat-card .sub{font-size:12px;color:var(--muted);margin-top:6px;font-variant-numeric:tabular-nums}
+#kkRoot .kk-bar{display:flex;flex-wrap:wrap;gap:8px;align-items:center;justify-content:space-between;margin-bottom:14px}
+#kkRoot .kk-bar .g{display:flex;flex-wrap:wrap;gap:8px;align-items:center}
+#kkRoot .kk-seg{display:inline-flex;background:#f1f2f4;border-radius:9px;padding:3px;gap:2px}
+#kkRoot .kk-seg button{padding:6px 12px;font-size:13px;border-radius:7px;color:#5c6168}
+#kkRoot .kk-seg button.on{background:#fff;color:var(--ink);font-weight:600;box-shadow:0 1px 2px rgba(16,24,40,.12)}
+#kkRoot .kk-tw{overflow-x:auto;margin-bottom:12px}
+#kkRoot .kk-h{font-size:14px;font-weight:700;margin:14px 0 10px}
+#kkRoot .kk-note{background:var(--highlight-bg);border-radius:10px;padding:12px 14px;margin-bottom:14px;font-size:13px;line-height:1.6}
+#kkRoot .tbl td,#kkRoot .tbl th{padding:9px 10px}
+#kkRoot .tbl th{white-space:nowrap}
+#kkRoot .tbl .r{text-align:right}
+#kkRoot .tbl .m{text-align:center}
+#kkRoot .tbl td.code{white-space:nowrap;font-weight:600}
+#kkRoot .tbl tr.l1 td{background:var(--highlight-bg);font-weight:700}
+#kkRoot .tbl tr.l2 td.code{padding-left:22px}
+#kkRoot .tbl tr.l3 td{padding-top:6px;padding-bottom:6px;font-size:13px;color:var(--ink-2)}
+#kkRoot .tbl tr.l3 td.code{padding-left:38px;font-weight:400;color:var(--muted)}
+#kkRoot .tbl tr.dir td{font-style:italic}
+#kkRoot .tbl tr.off td{color:var(--muted)}
+#kkRoot .tbl tr.tot td{border-top:2px solid var(--ink);font-weight:700;font-size:14.5px}
+#kkRoot .tbl tbody tr td.kk-up{color:#b3261e}
+html.ios .field input.kk-grau{background:#e5e5ea!important;color:var(--muted)}
+#kkRoot .kk-tog{width:18px;color:var(--muted);font-size:11px}
+#kkRoot .pill{margin-left:6px;vertical-align:1px;white-space:nowrap}
+.kk-part{display:flex;gap:8px;align-items:center;margin-bottom:8px}
+.kk-part input:first-child{flex:1;min-width:0}
+.field .kk-part input.n,.kk-part input.n{width:150px;flex:none;text-align:right;font-variant-numeric:tabular-nums}
+.field input.n{text-align:right;font-variant-numeric:tabular-nums}
+.field label.kk-chk{display:flex;align-items:center;gap:8px;font-size:13.5px;color:var(--ink);text-transform:none;letter-spacing:0;font-weight:500;cursor:pointer}
+.field label.kk-chk input{width:auto;min-height:0}
+@media (max-width:1100px){#kkRoot .stat-grid{grid-template-columns:repeat(2,minmax(0,1fr))}}
+@media (max-width:720px){#kkRoot #kkTab{overflow:visible}#kkRoot #kkTab td:first-child,#kkRoot #kkTab th:first-child{position:sticky;left:0;z-index:1;background:#fff;box-shadow:1px 0 0 var(--line)}#kkRoot #kkTab tr.l1 td:first-child{background:var(--highlight-bg)}#kkRoot .stat-grid{gap:8px}#kkRoot .stat-card{padding:12px;min-width:0}#kkRoot .stat-card .num{font-size:19px}#kkRoot .kk-seg{max-width:100%;overflow-x:auto}#kkRoot .tbl td:nth-child(2){min-width:150px}.kk-part input.n,.field .kk-part input.n{width:110px}}
+`;
+  document.head.appendChild(st);
+}
+
+/* ---------- Hauptansicht ---------- */
+async function renderKostenkontrolle(){
+  _kkEnsureStyles();
+  const stage=document.getElementById('stage'),pid=state.projectId;
+  const kopf=(btn='')=>`<div class="mod-head"><div><h1>Kostenkontrolle</h1><div class="sub">Budget, Verträge, Nachträge und Prognose nach BKP · Beträge inkl. MwSt</div></div><div class="spacer"></div>${btn}</div>`;
+  if(!pid){
+    stage.innerHTML=`<div class="module" id="kkRoot">${kopf()}<div class="mod-body"><div class="empty"><div class="big">📊</div><h3>Kein Projekt gewählt</h3><p>Bitte zuerst ein Projekt eröffnen oder auswählen.</p></div></div></div>`;
+    return;
+  }
+  _bkpCacheClear(pid);const ov=await loadBkpOverrides(pid);
+  const items=await byProject('costitems'),contacts=await byProject('contacts'),plans=(await byProject('costplans')).length;
+  if(state.module!=='kostenkontrolle'||state.projectId!==pid)return; // inzwischen gewechselt
+  if(_kk.pid!==pid){_kk.pid=pid;_kk.tab='ov';_kk.open=null;}
+  Object.assign(_kk,{items,contacts,plans,pendingRemote:false,tree:_kkTree(ov)});
+  _kk.C=_kkCalc(items,_kk.tree);
+  if(!_kk.open)_kk.open=new Set(_kk.C.roots);
+  const alt=document.querySelector('#kkRoot .mod-body'),top=alt?alt.scrollTop:0,tw=document.querySelector('#kkRoot .kk-tw'),left=tw?tw.scrollLeft:0;
+  stage.innerHTML=`<div class="module" id="kkRoot">${kopf(`<button class="btn btn-ghost btn-sm" id="kkXls">⬇ Excel</button><button class="btn btn-steel btn-sm" id="kkPdf">⬇ PDF</button><button class="btn btn-primary btn-sm" data-kka="vneu">＋ Vertrag</button>`)}
+    <div class="mod-body"><div class="stat-grid" id="kkSum"></div>
+      <div class="kk-bar"><div class="kk-seg" id="kkTabs">${[['ov','Übersicht'],['vt','Verträge'],['nt','Nachträge'],['bu','Budget']].map(([k,l])=>`<button data-kkt="${k}">${l}</button>`).join('')}</div><div class="g" id="kkTools"></div></div>
+      <div id="kkView"></div></div></div>`;
+  document.getElementById('kkXls').onclick=()=>_kkExportXlsx();
+  document.getElementById('kkPdf').onclick=()=>_kkExportPDF();
+  const root=document.getElementById('kkRoot');
+  root.addEventListener('click',_kkOnClick);
+  root.addEventListener('change',_kkOnChange);
+  _kkRender();
+  document.querySelector('#kkRoot .mod-body').scrollTop=top;
+  const t2=document.querySelector('#kkRoot .kk-tw');if(t2)t2.scrollLeft=left;
+}
+function _kkRender(){
+  const C=_kk.C,T=C.total,hatB=!!C.budget,verg=T.vt+T.nb;
+  document.getElementById('kkSum').innerHTML=[
+    [hatB?_kkChf(T.b):'–','Budget (CHF)',hatB?esc(C.budget.planName||'Budget')+' · bewilligt '+_kkBewilligt(C.budget):'noch nicht bewilligt'],
+    [_kkChf(verg),'Vergeben (CHF)',(T.b?_kpFmt(verg/T.b*100,1)+' % vom Budget · ':'')+'Verträge und bewilligte Nachträge'],
+    [_kkChf(T.prog),'Prognose (CHF)',`davon Nachträge offen ${_kkChf(T.no)} · Restbedarf ${_kkChf(T.rest)}`],
+    [hatB?_kkVz(T.abw):'–','Abweichung (CHF)',hatB?esc(_kkPct(T))+' zum Budget':'braucht ein Budget',hatB&&Math.round(T.abw)>0]
+  ].map(([n,l,s,rot])=>`<div class="stat-card"><div class="num${rot?' kk-up':''}">${n}</div><div class="lbl">${l}</div><div class="sub">${s}</div></div>`).join('');
+  document.querySelectorAll('#kkTabs button').forEach(b=>b.classList.toggle('on',b.dataset.kkt===_kk.tab));
+  const V={ov:_kkOvHtml,vt:_kkVtHtml,nt:_kkNtHtml,bu:_kkBuHtml}[_kk.tab]();
+  document.getElementById('kkTools').innerHTML=V[0];
+  document.getElementById('kkView').innerHTML=V[1]+`<div class="kk-hint" style="margin-top:10px">👥 ${KK_MITGLIEDER}</div>`;
+}
+const _kkBuBtns=()=>`${roleCanSee('kosten')?'<button class="btn btn-primary btn-sm" data-kka="kosten">Zur Kostenplanung</button> ':''}<button class="btn btn-ghost btn-sm" data-kka="bneu">Budget von Hand erfassen</button>`;
+const _kkLeer=(h,p,b)=>`<div class="empty"><div class="big">📊</div><h3>${h}</h3><p>${p}</p><div style="margin-top:14px">${b}</div></div>`;
+const _kkKeinBudget=()=>_kkLeer('Noch kein Budget',!roleCanSee('kosten')?'Den bewilligten Kostenvoranschlag als Budget von Hand erfassen.':`In der Kostenplanung einen Kostenvoranschlag (BKP 3-stellig) über «⋯ Mehr» als Budget bewilligen.${_kk.plans?'':' In diesem Projekt gibt es noch keinen Kostenplan.'} Kommt der Kostenvoranschlag aus einer anderen Quelle, das Budget von Hand erfassen.`,_kkBuBtns());
+const _kkWarnHtml=()=>_kk.C.warn.length?`<div class="kk-note" id="kkWarn">${_kk.C.warn.map(w=>'⚠ '+esc(w)).join('<br>')}</div>`:'';
+function _kkOvHtml(){
+  const C=_kk.C,hatB=!!C.budget,hatV=_kk.items.some(x=>x.kind==='vertrag'||x.kind==='nachtrag');
+  if(!hatB&&!C.roots.some(c=>C.N[c].any))return ['',_kkKeinBudget()];
+  // Aktive Stufe: alles zu, nur Hauptgruppen offen oder alles offen
+  const auf=l=>Object.values(C.N).filter(n=>n.any&&(l===1?n.lvl===1:n.lvl>1)&&n.kids.some(k=>C.N[k].any)).map(n=>_kk.open.has(n.c)),a1=auf(1),a2=auf(2);
+  const stufe=!a1.some(Boolean)?1:!a1.every(Boolean)?0:!a2.some(Boolean)?2:a2.every(Boolean)?3:0;
+  const tools=`<div class="kk-seg">${[1,2,3].map(i=>`<button data-kkl="${i}"${i===stufe?' class="on"':''}>${i}-stellig</button>`).join('')}</div><button class="btn btn-ghost btn-sm" data-kka="bkpneu">BKP bearbeiten</button>`;
+  let h=_kkWarnHtml();
+  if(!hatB)h+=`<div class="kk-note">Noch kein Budget: Restbedarf und Abweichung fehlen. ${_kkBuBtns()}</div>`;
+  else if(!hatV)h+=`<div class="kk-note">Budget steht, noch keine Verträge. Bis zur ersten Vergabe ist die Prognose gleich dem Budget. <button class="btn btn-ghost btn-sm" data-kka="vneu">＋ Vertrag erfassen</button></div>`;
+  h+=`<div class="kk-tw"><table class="tbl" id="kkTab"><thead><tr><th>BKP</th><th>Bezeichnung</th><th class="r">Budget</th><th class="r">Verträge</th><th class="r">Nachträge<br>bewilligt</th><th class="r">Nachträge<br>offen</th><th class="r">Restbedarf</th><th class="r">Prognose</th><th class="r">Abweichung</th><th class="r">%</th><th class="m">fertig<br>vergeben</th></tr></thead><tbody>`;
+  const num=(v,x='')=>`<td class="kk-num">${Math.round(v)?_kkChf(v):'–'}${x}</td>`;
+  const abw=r=>r.fremd||!hatB?'<td class="kk-num">–</td><td class="kk-num">–</td>':`<td class="kk-num${Math.round(r.abw)>0?' kk-up':''}">${_kkVz(r.abw)}</td><td class="kk-num${Math.round(r.abw)>0?' kk-up':''}">${esc(_kkPct(r))}</td>`;
+  _kkRows(C,_kk.open).forEach(r=>{
+    const n=r.node,op=_kk.open.has(r.c),k=esc(r.c);
+    const chk=r.direkt||n.unit!==n.c||(n.lvl===1&&!n.direkt)?'':`<input type="checkbox" data-kkf="${k}"${n.fertig?' checked':''}${n.fertigVon?` disabled title="gesetzt auf BKP ${esc(n.fertigVon)}"`:' title="fertig vergeben: Restbedarf 0, wirkt auf alle Unternummern"'}>`;
+    h+=`<tr class="click l${r.lvl}${r.direkt?' dir':''}" data-kkrow="${k}"><td class="code">${r.hasK?`<button class="kk-tog" data-kktog="${k}" title="${op?'zuklappen':'aufklappen'}">${op?'▼':'▶'}</button>`:'<span style="display:inline-block;width:18px"></span>'}${esc(r.code)}</td>
+      <td>${esc(r.n)}${!r.direkt&&n.rec&&n.rec.note?`<span class="pill" title="${esc(n.rec.note)}">Bemerkung</span>`:''}</td>
+      ${r.fremd&&!r.zeigB?`<td class="kk-num" title="Budget liegt auf BKP ${esc(n.unit)}">in ${esc(n.unit)}</td>`:num(r.b)}${num(r.vt)}${num(r.nb)}${num(r.no)}${num(r.rest,_kkHand(r)?'<span class="pill">von Hand</span>':'')}${num(r.prog)}${abw(r)}<td class="m">${chk}</td></tr>`;
+  });
+  const T=C.total;
+  h+=`<tr class="tot" id="kkTot"><td></td><td>Total inkl. MwSt</td>${num(T.b)}${num(T.vt)}${num(T.nb)}${num(T.no)}${num(T.rest)}${num(T.prog)}${abw(T)}<td></td></tr></tbody></table></div><div class="kk-hint">Zeile anklicken: Restbedarf, Bemerkung und Belege des BKP. ${esc(KK_HINT)}</div>`;
+  return [tools,h];
+}
+// Firmenname: aktueller Eintrag der Unternehmerliste, sonst die gespeicherte Kopie
+const _kkFirma=v=>{const c=v&&v.contactId&&_kk.contacts.find(x=>x.id===v.contactId);return (c&&c.company)||(v&&v.company)||'';};
+const _kkVon=id=>_kk.items.find(x=>x.id===id&&x.kind==='vertrag');
+const _kkLabel=v=>v?[v.nr,_kkFirma(v)||v.text].filter(Boolean).join(' · ')||v.art||'Vertrag':'Vertrag fehlt';
+const _kkWahl=v=>[/^\d/.test(_kkBkps(v))?'BKP '+_kkBkps(v):_kkBkps(v),['Vertrag',v.nr].filter(Boolean).join(' '),_kkFirma(v)||v.text].filter(Boolean).join(' · ');
+const _kkBkps=r=>[...new Set((r.parts||[]).map(p=>_kkKey(p.bkp)).map(c=>c===KK_OHNE?'ohne BKP':c))].join(', ');
+const _kkCmp=(a,b)=>_kkBkps(a).localeCompare(_kkBkps(b))||_kpNrCmp(a.nr,b.nr);
+const _kkVertraege=()=>_kk.items.filter(x=>x.kind==='vertrag').sort(_kkCmp);
+const _kkNachtraege=()=>_kk.items.filter(x=>x.kind==='nachtrag').sort((a,b)=>_kkLabel(_kkVon(a.vertragId)).localeCompare(_kkLabel(_kkVon(b.vertragId)))||_kpNrCmp(a.nr,b.nr));
+const _kkSt=r=>KK_STATUS[r.status]||'offen';
+function _kkVtHtml(){
+  const L=_kkVertraege(),tools='';
+  if(!L.length)return ['',_kkLeer('Noch keine Verträge','Werkverträge, Aufträge und Gebühren erfassen, mit Unternehmer und BKP.','<button class="btn btn-primary" data-kka="vneu">＋ Vertrag erfassen</button>')];
+  const s={v:0,b:0,o:0};
+  const z=L.map(v=>{const N=_kk.items.filter(x=>x.kind==='nachtrag'&&x.vertragId===v.id),su=st=>N.filter(x=>_kkSt(x)===st).reduce((a,x)=>a+_kkInkl(x),0),i=_kkInkl(v),b=su('bewilligt'),o=su('offen');s.v+=i;s.b+=b;s.o+=o;
+    return `<tr class="click" data-kkdoc="${esc(v.id)}"><td class="code">${esc(v.nr||'')}</td><td>${esc(_kkBkps(v))}</td><td><b>${esc(_kkFirma(v)||'ohne Unternehmer')}</b><div class="kk-hint">${esc([v.art,v.text].filter(Boolean).join(' · '))}</div></td><td>${v.date?fmtDate(v.date):'–'}</td><td class="kk-num">${_kkFr(_kkSum(v))}</td><td class="kk-num">${_kpFmt(+v.mwst||0,1)} %</td><td class="kk-num">${_kkChf(i)}</td><td class="kk-num">${b?_kkChf(b):'–'}</td><td class="kk-num">${o?_kkChf(o):'–'}</td><td class="kk-num"><b>${_kkChf(i+b+o)}</b></td><td class="r"><button class="btn btn-ghost btn-sm" data-kkn="${esc(v.id)}">＋ Nachtrag</button></td></tr>`;}).join('');
+  return [tools,_kkWarnHtml()+`<div class="kk-tw"><table class="tbl"><thead><tr><th>Nr.</th><th>BKP</th><th>Unternehmer</th><th>Datum</th><th class="r">Summe<br>exkl. MwSt</th><th class="r">MwSt</th><th class="r">Summe<br>inkl. MwSt</th><th class="r">Nachträge bewilligt<br>inkl. MwSt</th><th class="r">Nachträge offen<br>inkl. MwSt</th><th class="r">Total<br>inkl. MwSt</th><th></th></tr></thead><tbody>${z}<tr class="tot"><td colspan="6">Total inkl. MwSt</td><td class="kk-num">${_kkChf(s.v)}</td><td class="kk-num">${_kkChf(s.b)}</td><td class="kk-num">${_kkChf(s.o)}</td><td class="kk-num">${_kkChf(s.v+s.b+s.o)}</td><td></td></tr></tbody></table></div>`];
+}
+function _kkNtHtml(){
+  const L=_kkNachtraege(),hatV=_kk.items.some(x=>x.kind==='vertrag');
+  if(!L.length)return ['',_kkLeer('Noch keine Nachträge',hatV?'Angemeldete Nachträge sofort erfassen: offene zählen voll in die Prognose.':'Ein Nachtrag gehört zu einem Vertrag. Zuerst den Vertrag erfassen.',hatV?'<button class="btn btn-primary" data-kka="nneu">＋ Nachtrag erfassen</button>':'<button class="btn btn-primary" data-kka="vneu">＋ Vertrag erfassen</button>')];
+  const su=st=>L.filter(x=>_kkSt(x)===st).reduce((a,x)=>a+_kkInkl(x),0);
+  const z=L.map(x=>{const v=_kkVon(x.vertragId),st=_kkSt(x);return `<tr class="click${st==='abgelehnt'?' off':''}" data-kkdoc="${esc(x.id)}"><td class="code">${esc(x.nr||'')}</td><td>${v?esc(_kkLabel(v)):'⚠ Vertrag fehlt'}</td><td>${esc(_kkBkps(x))}</td><td>${esc(x.text||'')}${x.grund?`<div class="kk-hint">${esc(x.grund)}</div>`:''}</td><td><span class="pill" style="margin:0">${st}</span>${st==='bewilligt'&&x.bewilligtAm?`<div class="kk-hint">${fmtDate(x.bewilligtAm)}</div>`:''}</td><td class="kk-num">${_kkFr(_kkSum(x))}</td><td class="kk-num">${_kpFmt(+x.mwst||0,1)} %</td><td class="kk-num">${_kkChf(_kkInkl(x))}</td></tr>`;}).join('');
+  const t=(l,v)=>`<tr class="tot"><td colspan="7">${l}</td><td class="kk-num">${_kkChf(v)}</td></tr>`;
+  return ['<button class="btn btn-primary btn-sm" data-kka="nneu">＋ Nachtrag</button>',_kkWarnHtml()+`<div class="kk-tw"><table class="tbl"><thead><tr><th>Nr.</th><th>Vertrag</th><th>BKP</th><th>Nachtrag, Grund</th><th>Status</th><th class="r">Summe<br>exkl. MwSt</th><th class="r">MwSt</th><th class="r">Summe<br>inkl. MwSt</th></tr></thead><tbody>${z}${t('Total bewilligt inkl. MwSt',su('bewilligt'))}${t('Total offen inkl. MwSt',su('offen'))}</tbody></table></div>`];
+}
+const _kkMoves=b=>_kk.items.filter(x=>x.kind==='verschiebung'&&b&&x.budgetId===b.id).sort((x,y)=>(x.date||'').localeCompare(y.date||''));
+// Budget-Zeilen mit Verschiebungen, wie sie der Rechenkern verwendet
+const _kkBuRows=C=>_kkRows(C).filter(r=>r.node.hasB&&(r.direkt||!(r.hasK&&r.node.direkt))).map(r=>({c:r.code,n:r.node.n,b0:r.node.b0,bv:r.node.bv}));
+const _kkBez=c=>{const k=_kkKey(c),n=_kk.C.N[k];return n?`${k===KK_OHNE?'':k+' '}${n.n}`:String(c||'');};
+function _kkBuHtml(){
+  const C=_kk.C,B=_kkBudgets(_kk.items),b=B[0];if(!b)return ['',_kkKeinBudget()];
+  const hand=b.quelle==='hand',mv=_kkMoves(b),R=_kkBuRows(C),s0=R.reduce((s,r)=>s+r.b0,0),s1=R.reduce((s,r)=>s+r.bv,0);
+  const tools=`<button class="btn btn-ghost btn-sm" data-kka="mneu">⇄ Verschiebung</button>${hand?`<button class="btn btn-ghost btn-sm" data-kkb="${esc(b.id)}">Budget bearbeiten</button>`:''}<button class="btn btn-ghost btn-sm" data-kka="bneu">Neues Budget von Hand</button>`;
+  let h=`<div class="kk-note"><b>${esc(b.planName||'Budget')}</b> · ${hand?'von Hand erfasst':esc(b.phase||'')} · bewilligt am ${_kkBewilligt(b)}${b.createdBy?', erfasst von '+esc(b.createdBy):''}<br>Total CHF ${_kkChf(b.total)} inkl. MwSt${b.reserve?`, davon Reserve BKP 583 CHF ${_kkChf(b.reserve)}`:''}. ${hand?'':'Eingefrorene Kopie: Änderungen am Kostenplan ändern das Budget nicht.'}</div>`;
+  h+=`<div class="kk-tw"><table class="tbl"><thead><tr><th>BKP</th><th>Bezeichnung</th><th class="r">bewilligt</th><th class="r">Verschiebungen</th><th class="r">Budget</th></tr></thead><tbody>${R.map(r=>`<tr><td class="code">${esc(r.c)}</td><td>${esc(r.n)}</td><td class="kk-num">${_kkChf(r.b0)}</td><td class="kk-num">${Math.round(r.bv)?_kkVz(r.bv):'–'}</td><td class="kk-num">${_kkChf(r.b0+r.bv)}</td></tr>`).join('')}<tr class="tot"><td></td><td>Total inkl. MwSt</td><td class="kk-num">${_kkChf(s0)}</td><td class="kk-num">${_kkChf(s1)}</td><td class="kk-num">${_kkChf(s0+s1)}</td></tr></tbody></table></div>`;
+  h+=`<h3 class="kk-h">Verschiebungen zwischen BKP</h3>`+(mv.length?`<div class="kk-tw"><table class="tbl"><thead><tr><th>Datum</th><th>von</th><th>nach</th><th>Grund</th><th class="r">CHF inkl. MwSt</th></tr></thead><tbody>${mv.map(x=>`<tr class="click" data-kkm="${esc(x.id)}"><td>${fmtDate(x.date)}</td><td>${esc(_kkBez(x.von))}</td><td>${esc(_kkBez(x.nach))}</td><td>${esc(x.grund||'')}</td><td class="kk-num">${_kkChf(x.v)}</td></tr>`).join('')}</tbody></table></div>`:'<div class="kk-hint">Noch keine. Beispiel: von 583 Reserve nach 211 Baumeisterarbeiten.</div>');
+  h+=`<h3 class="kk-h">Verlauf</h3><div class="kk-tw"><table class="tbl"><thead><tr><th>Bewilligt am</th><th>Budget</th><th>Herkunft</th><th class="r">Verschiebungen</th><th class="r">CHF inkl. MwSt</th><th></th></tr></thead><tbody>${B.map((x,i)=>`<tr${i?' class="off"':''}><td>${_kkBewilligt(x)}</td><td>${esc(x.planName||'Budget')}${i?'':'<span class="pill">gültig</span>'}</td><td>${x.quelle==='hand'?'von Hand':esc(x.phase||'')}</td><td class="kk-num">${_kkMoves(x).length||'–'}</td><td class="kk-num">${_kkChf(x.total)}</td><td class="r"><button class="btn btn-ghost btn-sm" data-kkbdel="${esc(x.id)}">Löschen</button></td></tr>`).join('')}</tbody></table></div>`;
+  return [tools,h];
+}
+
+/* ---------- Ereignisse ---------- */
+function _kkOnClick(e){
+  const t=e.target.closest('button'),ds=t?t.dataset:{};
+  if(!t){
+    if(e.target.closest('input,a'))return;
+    const tr=e.target.closest('tr');if(!tr)return;const d=tr.dataset;
+    if(d.kkrow)_kkBkpDialog(d.kkrow);else if(d.kkdoc){const r=_kk.items.find(x=>x.id===d.kkdoc);if(r)_kkDocDialog(r.kind,r.id);}else if(d.kkm)_kkMoveDialog(d.kkm);
+    return;
+  }
+  if(ds.kkt){_kk.tab=ds.kkt;_kkRender();return;}
+  if(ds.kktog){_kk.open.has(ds.kktog)?_kk.open.delete(ds.kktog):_kk.open.add(ds.kktog);_kkRender();return;}
+  if(ds.kkl){const N=_kk.C.N;_kk.open=new Set(ds.kkl==='1'?[]:ds.kkl==='2'?_kk.C.roots:Object.keys(N));_kkRender();return;}
+  if(ds.kkn){_kkDocDialog('nachtrag',null,ds.kkn);return;}
+  if(ds.kkb){_kkBudgetDialog(ds.kkb);return;}
+  if(ds.kkbdel){_kkBudgetDel(ds.kkbdel);return;}
+  const f={vneu:()=>_kkDocDialog('vertrag'),nneu:()=>_kkDocDialog('nachtrag'),bneu:()=>_kkBudgetDialog(),mneu:()=>_kkMoveDialog(),bkpneu:()=>_kkBkpDialog(),kosten:()=>navigate('kosten')}[ds.kka];
+  if(f)f();
+}
+async function _kkOnChange(e){
+  const c=e.target.dataset.kkf;if(!c)return;
+  try{await _kkBkpPut(_kk.pid,c,{fertig:e.target.checked});}catch(err){toast('Speichern fehlgeschlagen: '+err.message,false,true);}
+  await renderKostenkontrolle();
+}
+function _kkBudgetDel(id){
+  const b=_kk.items.find(x=>x.id===id);if(!b)return;const m=_kkMoves(b),B=_kkBudgets(_kk.items);
+  if(!confirm(`Budget «${b.planName||'Budget'}» vom ${_kkBewilligt(b)}${m.length?` samt ${m.length} ${m.length===1?'Verschiebung':'Verschiebungen'}`:''} löschen?${B[0].id===id&&B[1]?`\n\nDanach gilt wieder «${B[1].planName||'Budget'}» vom ${_kkBewilligt(B[1])}.`:''}\n\nWiederherstellen ist ${TRASH_DAYS} Tage lang im Papierkorb möglich.`))return;
+  return _kkDelAll([b,...m]);
+}
+
+/* ---------- Eingabefenster ---------- */
+const _kkFuss=(del,ok='Speichern')=>`<div class="modal-foot">${del?'<button class="btn btn-danger" id="kkDel">Löschen</button>':''}<button class="btn btn-ghost" id="kkAbbr">Abbrechen</button><button class="btn btn-primary" id="kkOk">${ok}</button></div>`;
+const _kkBkpList=()=>`<datalist id="kkBkpL">${Object.values(_kk.tree.N).filter(n=>n.lvl>1).sort((a,b)=>a.c.localeCompare(b.c)).map(n=>`<option value="${esc(n.c+' '+n.n)}">`).join('')}</datalist>`;
+const _kkBkpText=raw=>{const c=_kkKey(raw),n=_kk.tree.N[c];return c===KK_OHNE?'':n?c+' '+n.n:String(raw);};
+const _kkBekannt=raw=>!!_kk.tree.N[_kkKey(raw)];
+// Speichern-Knopf: gegen Doppelklick geschützt, Fehler sichtbar, Eingaben bleiben bei einem Fehler stehen
+function _kkOnSave(fn){
+  document.getElementById('kkAbbr').onclick=_kkClose;
+  const b=document.getElementById('kkOk'),neuId=uid();
+  b.onclick=async()=>{if(guardBusy(b))return;try{const ok=await fn(neuId);if(ok){closeModal();await renderKostenkontrolle();toast(ok==='weg'?'Verworfen':'Gespeichert',true);}}catch(e){_kk.pendingRemote=true;toast('Speichern fehlgeschlagen: '+e.message,false,true);}finally{releaseBusy(b);}};
+}
+/* Aufteilung auf BKP. immer: Betrag auch bei nur einer Zeile zeigen (Budget); sonst folgt eine einzelne Zeile der Summe. */
+function _kkParts(box,parts,{immer=false,onChange=()=>{}}={}){
+  let P=parts.length?parts.map(p=>({bkp:_kkBkpText(p.bkp),v:_kkIn(p.v)})):[{bkp:'',v:''}];
+  const draw=()=>{
+    const amt=immer||P.length>1;
+    box.innerHTML=P.map((p,i)=>`<div class="kk-part"><input data-i="${i}" data-f="bkp" list="kkBkpL" value="${esc(p.bkp)}" placeholder="BKP, z. B. 211" autocomplete="off">${amt?`<input class="n" data-i="${i}" data-f="v" inputmode="text" value="${esc(p.v)}" placeholder="CHF ${immer?'inkl.':'exkl.'}">`:''}${P.length>1?`<button type="button" class="btn btn-ghost btn-sm" data-x="${i}" title="Zeile entfernen">×</button>`:''}</div>`).join('')+`<button type="button" class="btn btn-ghost btn-sm" data-add>＋ ${immer?'BKP':'Auf weiteres BKP aufteilen'}</button>`;
+  };
+  box.oninput=e=>{const d=e.target.dataset;if(d.f){P[d.i][d.f]=e.target.value;onChange();}};
+  box.onchange=e=>{const d=e.target.dataset;if(d.f==='bkp'){P[d.i].bkp=e.target.value=_kkBkpText(e.target.value);onChange();}};
+  box.onclick=e=>{const b=e.target.closest('button');if(!b)return;
+    if(b.dataset.x!=null)P.splice(+b.dataset.x,1);else P.push({bkp:'',v:''});
+    draw();onChange();if(b.dataset.add!=null){const L=box.querySelectorAll('[data-f="bkp"]');L[L.length-1].focus();}};
+  draw();
+  return {
+    get einzeln(){return P.length===1&&!immer;},
+    set(bkp){if(P.length===1&&!P[0].bkp.trim()){P[0].bkp=_kkBkpText(bkp);draw();onChange();return true;}return false;},
+    list:()=>P.filter(p=>p.bkp.trim()||String(p.v).trim()).map(p=>{const k=_kkKey(p.bkp);return {bkp:k===KK_OHNE?'':k,v:_kkNum(p.v)};})
+  };
+}
+const _kkVal=id=>document.getElementById(id).value.trim();
+const _kkFehler=t=>{toast(t,false,true);return false;};
+
+// Vertrag und Nachtrag: gleiche Maske, exkl. MwSt plus Satz
+async function _kkDocDialog(kind,id,vid){
+  const pid=_kk.pid,isV=kind==='vertrag',vs=_kkVertraege(),alt=id?await get('costitems',id):null;
+  if(id&&!alt){toast('Dieser Eintrag wurde inzwischen gelöscht');renderKostenkontrolle();return;}
+  if(!isV&&!alt&&!vs.length){_kkFehler('Zuerst einen Vertrag erfassen: Ein Nachtrag gehört zu einem Vertrag.');return;}
+  const nextNr=v=>String(_kk.items.filter(x=>x.kind===kind&&(isV||x.vertragId===v)).reduce((m,x)=>Math.max(m,parseInt(x.nr)||0),0)+1);
+  const v0=!isV&&!alt?_kkVon(vid)||(vs.length===1?vs[0]:null):null;
+  const einBkp=v=>v&&(v.parts||[]).length===1?v.parts[0].bkp:'';
+  const r=alt||{nr:isV?nextNr():v0?nextNr(v0.id):'',art:KK_ARTEN[0],date:todayISO(),mwst:v0?v0.mwst:KP_DATA.mwst,total:'',status:'offen',vertragId:v0?v0.id:'',parts:einBkp(v0)?[{bkp:einBkp(v0),v:''}]:[]};
+  const firmen=_kk.contacts.filter(c=>c.company).sort((a,b)=>a.company.localeCompare(b.company)),fehltC=r.contactId&&!firmen.some(c=>c.id===r.contactId);
+  modal(`<div class="modal-head"><h3>${isV?(alt?'Vertrag bearbeiten':'Neuer Vertrag'):(alt?'Nachtrag bearbeiten':'Neuer Nachtrag')}</h3><p>Beträge exkl. MwSt erfassen, die Übersicht zeigt sie inkl. MwSt.${isV?'':' Minderkosten mit Minus.'}</p></div>
+    <div class="modal-body">
+      ${isV?`<div class="field-row"><div class="field"><label>Unternehmer (optional)</label><select id="kk-firma"><option value="">– ohne –</option>${fehltC?`<option value="${esc(r.contactId)}" selected>${esc(r.company||'Unternehmer')} (nicht mehr in der Liste)</option>`:''}${firmen.map(c=>`<option value="${esc(c.id)}"${c.id===r.contactId?' selected':''}>${esc(c.company)}${c.bkp||c.trade?' · '+esc(c.bkp||c.trade):''}</option>`).join('')}</select></div>
+        <div class="field"><label>Art</label><select id="kk-art">${KK_ARTEN.map(a=>_kpOpt(a,a,r.art)).join('')}</select></div></div>`
+      :`<div class="field"><label>Vertrag</label><select id="kk-vertrag"><option value="">${alt&&!_kkVon(r.vertragId)?'– Vertrag fehlt –':'– wählen –'}</option>${vs.map(v=>_kpOpt(v.id,_kkWahl(v),r.vertragId)).join('')}</select></div>`}
+      <div class="field-row"><div class="field" style="flex:0 1 110px;min-width:90px"><label>Nr.</label><input id="kk-nr" value="${esc(r.nr||'')}"></div><div class="field"><label>Bezeichnung</label><input id="kk-text" value="${esc(r.text||'')}"></div><div class="field" style="flex:0 1 160px;min-width:140px"><label>Datum</label><input id="kk-date" type="date" value="${esc(r.date||'')}"></div></div>
+      ${isV?'':`<div class="field-row"><div class="field"><label>Status</label><select id="kk-status">${Object.keys(KK_STATUS).map(s=>_kpOpt(s,KK_STATUS[s],_kkSt(r))).join('')}</select></div><div class="field" id="kk-bewF"><label>Bewilligt am</label><input id="kk-bew" type="date" value="${esc(r.bewilligtAm||'')}"></div></div>
+      <div class="field"><label>Grund (erscheint im PDF als Begründung)</label><textarea id="kk-grund">${esc(r.grund||'')}</textarea></div>`}
+      <div class="field-row"><div class="field"><label>${isV?'Vertragssumme':'Nachtragssumme'} CHF exkl. MwSt</label><input id="kk-total" class="n" inputmode="text" value="${esc(_kkIn(r.total))}"></div><div class="field" style="flex:0 1 110px;min-width:90px"><label>MwSt %</label><input id="kk-mwst" class="n" inputmode="decimal" value="${esc(r.mwst==null?'':r.mwst)}"></div><div class="field"><label>Summe CHF inkl. MwSt</label><input id="kk-inkl" class="n kk-grau" disabled></div></div>
+      <div class="field"><label>BKP und Aufteilung (CHF exkl. MwSt)</label><div id="kk-parts"></div><div class="kk-hint" id="kk-chk"></div></div>${_kkBkpList()}
+    </div>${_kkFuss(!!alt)}`,{wide:true});
+  const $=x=>document.getElementById(x);
+  // Summe leer und mehrere Zeilen: Summe aus der Aufteilung
+  const lies=()=>{const L=parts.list(),s=_kkNum(_kkVal('kk-total')),sum=L.reduce((a,p)=>a+(+p.v||0),0),total=s===''&&!parts.einzeln&&L.some(p=>p.v!=='')?sum:s;
+    return {L:parts.einzeln?L.map(p=>({bkp:p.bkp,v:total})):L,total,sum:parts.einzeln?total:sum,mwst:_kkNum(_kkVal('kk-mwst'))};};
+  const zeig=()=>{const x=lies(),ok=typeof x.total==='number'&&isFinite(x.total);
+    $('kk-inkl').value=ok&&isFinite(+x.mwst)?_kkFr(x.total*(1+(+x.mwst||0)/100)):'';
+    const d=ok&&!parts.einzeln?x.total-x.sum:0;
+    $('kk-chk').innerHTML=Math.abs(d)>=0.005?`<span class="kk-up">⚠ Aufgeteilt ${_kkFr(x.sum)} von ${_kkFr(x.total)}, ${d>0?'es fehlen':'zu viel'} ${_kkFr(Math.abs(d))}.</span>`:'';};
+  const parts=_kkParts($('kk-parts'),r.parts||[],{onChange:()=>zeig()});
+  $('kk-total').oninput=$('kk-mwst').oninput=zeig;zeig();
+  let mwstSelbst=!!alt,nrSelbst=!!alt;
+  $('kk-mwst').addEventListener('input',()=>{mwstSelbst=true;});$('kk-nr').addEventListener('input',()=>{nrSelbst=true;});
+  if(isV)$('kk-firma').onchange=e=>{const c=firmen.find(x=>x.id===e.target.value);if(!c)return;const b=[c.bkp,c.trade].find(x=>x&&_kkBekannt(x));if(b)parts.set(b);};
+  else{
+    const st=()=>{const b=$('kk-status').value==='bewilligt';$('kk-bewF').style.display=b?'':'none';if(b&&!$('kk-bew').value)$('kk-bew').value=todayISO();};
+    $('kk-status').onchange=st;st();
+    $('kk-vertrag').onchange=e=>{const v=_kkVon(e.target.value);if(!v)return;if(!mwstSelbst)$('kk-mwst').value=v.mwst==null?'':v.mwst;if(!nrSelbst)$('kk-nr').value=nextNr(v.id);if(einBkp(v))parts.set(einBkp(v));zeig();};
+  }
+  if(alt)$('kkDel').onclick=async()=>{
+    if(!isV){if(await confirmDelete('costitems',id,alt.title,null)){closeModal();await renderKostenkontrolle();}return;}
+    const nts=(await all('costitems')).filter(x=>x.kind==='nachtrag'&&x.vertragId===id),n=nts.length;
+    if(!confirm(`Vertrag «${_kkLabel(alt)}»${n?` samt ${n} ${n===1?'Nachtrag':'Nachträgen'}`:''} löschen?\n\nWiederherstellen ist ${TRASH_DAYS} Tage lang im Papierkorb möglich.`))return;
+    await _kkDelAll([alt,...nts]);
+  };
+  _kkOnSave(async neuId=>{
+    const x=lies(),nr=_kkVal('kk-nr'),text=_kkVal('kk-text');
+    if(x.total===''||!isFinite(x.total))return _kkFehler('Bitte eine gültige Summe exkl. MwSt eingeben.');
+    if(Math.abs(x.total)>KK_MAX||x.L.some(p=>Math.abs(+p.v||0)>KK_MAX))return _kkFehler(KK_ZUGROSS);
+    if(isV&&x.total<0)return _kkFehler('Die Vertragssumme darf nicht negativ sein. Minderkosten als Nachtrag erfassen.');
+    if(x.mwst===''||!(x.mwst>=0&&x.mwst<=100))return _kkFehler('Bitte einen MwSt-Satz zwischen 0 und 100 eingeben.');
+    if(x.L.some(p=>p.v!==''&&!isFinite(p.v)))return _kkFehler('In der Aufteilung ist ein Betrag ungültig.');
+    const f={nr,text,date:_kkVal('kk-date'),total:x.total,mwst:x.mwst,parts:x.L.map(p=>({bkp:p.bkp,v:+p.v||0}))};
+    if(isV){const cid=_kkVal('kk-firma'),c=firmen.find(y=>y.id===cid);Object.assign(f,{art:_kkVal('kk-art'),contactId:cid,company:c?c.company:cid?r.company||'':''});
+      if(!f.company&&!text)return _kkFehler('Bitte einen Unternehmer wählen oder eine Bezeichnung eingeben.');
+      f.title=[f.art,nr,f.company||text].filter(Boolean).join(' ');
+    }else{const v=_kkVon(_kkVal('kk-vertrag'));if(!v&&!alt)return _kkFehler('Bitte den Vertrag wählen.');
+      if(!await get('costitems',v?v.id:r.vertragId)&&await _kkFrage('Vertrag fehlt',[`Der Vertrag${v?` «${_kkWahl(v)}»`:' zu diesem Nachtrag'} wurde inzwischen gelöscht.`,'Der Nachtrag zählt trotzdem weiter und erscheint mit einer Warnung.'],[['zurueck','Zurück'],['ja','Trotzdem speichern']])!=='ja')return false;
+      const st=_kkVal('kk-status');Object.assign(f,{vertragId:v?v.id:r.vertragId,status:st,bewilligtAm:st==='bewilligt'?_kkVal('kk-bew'):'',grund:_kkVal('kk-grund')});
+      f.title=['Nachtrag',nr,text,v?'('+(_kkFirma(v)||v.text||'Vertrag')+')':''].filter(Boolean).join(' ');}
+    // Probe mit dem Rechenkern: Wo landet der Betrag, und steht dort ein Restbedarf von Hand?
+    const probe=id||neuId,C=_kkCalc([..._kk.items.filter(y=>y.id!==id&&y.id!==neuId),Object.assign({id:probe,kind},f)],_kk.tree);
+    const w=[],un=f.parts.filter(p=>p.bkp&&C.N[p.bkp]&&C.N[p.bkp].par===KK_REST).map(p=>p.bkp);
+    if(!f.parts.length||f.parts.some(p=>!p.bkp))w.push('Es fehlt ein BKP.');
+    if(un.length)w.push('BKP nicht im Katalog: '+un.join(', ')+'.');
+    if(Math.abs(x.total-x.sum)>=0.005)w.push(`Die Aufteilung (${_kkFr(x.sum)}) stimmt nicht mit der Summe (${_kkFr(x.total)}) überein.`);
+    if(w.length&&!confirm(w.join('\n')+'\n\nDer Betrag zählt trotzdem voll, der offene Teil unter «Nicht zugeordnet». So speichern?'))return false;
+    const gebucht=(K,i)=>{const o={};if(K)Object.values(K.N).forEach(n=>n.docs.forEach(d=>{if(d.id===i)o[n.unit]=(o[n.unit]||0)+d.v;}));return o;};
+    const vor=gebucht(_kk.C,id),nach=gebucht(C,probe),hand=Object.keys(nach).filter(c=>C.N[c].restHand&&Math.abs(nach[c]-(vor[c]||0))>=0.005);
+    let auto=false;
+    if(hand.length){
+      const a=await _kkFrage('Restbedarf von Hand',[...hand.map(c=>`BKP ${c} ${C.N[c].n}: Restbedarf von Hand CHF ${_kkChf(C.N[c].rest)} inkl. MwSt.`),'Der Handwert zählt zusätzlich zu Verträgen und Nachträgen. Automatisch heisst: Budget minus Verträge und Nachträge, mindestens 0.'],[['zurueck','Zurück'],['bleibt','Handwert lassen'],['auto','Auf automatisch setzen']]);
+      if(a==='zurueck')return false;auto=a==='auto';
+    }
+    const ok=await _kkSichern(alt,pid,kind,f,neuId);
+    if(ok===true&&auto)for(const c of hand)await _kkBkpPut(pid,c,{rest:null});
+    return ok;
+  });
+}
+
+// Eine BKP-Zeile: fertig vergeben, Restbedarf von Hand, Bemerkung, Belege
+async function _kkBkpDialog(c){
+  const pid=_kk.pid,N=_kk.C.N;
+  if(c==null){
+    modal(`<div class="modal-head"><h3>BKP bearbeiten</h3><p>Auch für BKP ohne Budget und ohne Vertrag, zum Beispiel für einen Restbedarf von Hand.</p></div><div class="modal-body"><div class="field"><label>BKP</label><input id="kk-bkp" list="kkBkpL" autocomplete="off" placeholder="z. B. 211"></div>${_kkBkpList()}</div>${_kkFuss(false,'Weiter')}`);
+    document.getElementById('kkAbbr').onclick=_kkClose;
+    document.getElementById('kkOk').onclick=()=>{const v=_kkVal('kk-bkp');if(!_kkBekannt(v)){_kkFehler('Dieses BKP gibt es im Katalog nicht.');return;}_kkBkpDialog(_kkKey(v));};
+    return;
+  }
+  const n=N[c];if(!n)return;
+  const r=(await get('costitems','kk_bkp_'+pid+'_'+c))||{},fremd=n.unit!==n.c,ids=new Set();
+  (function w(k){N[k].docs.forEach(d=>ids.add(d.id));N[k].kids.forEach(w);})(c);
+  const docs=_kk.items.filter(x=>ids.has(x.id)).sort((a,b)=>(a.kind<b.kind?1:a.kind>b.kind?-1:_kkCmp(a,b)));
+  const T=n.T,z=(l,v)=>`<tr><td>${l}</td><td class="kk-num">${v}</td></tr>`;
+  modal(`<div class="modal-head"><h3>${c===KK_REST||c===KK_OHNE?'':'BKP '+esc(c)+' '}${esc(n.n)}</h3><p>Beträge in CHF inkl. MwSt</p></div><div class="modal-body">
+      <table class="tbl" style="margin-bottom:14px"><tbody>${fremd?z('Budget','in BKP '+esc(n.unit)):z('Budget',_kkChf(T.b))}${z('Verträge',_kkChf(T.vt))}${z('Nachträge bewilligt',_kkChf(T.nb))}${z('Nachträge offen',_kkChf(T.no))}${z('Restbedarf',_kkChf(T.rest))}${z('<b>Prognose</b>','<b>'+_kkChf(T.prog)+'</b>')}${fremd||!_kk.C.budget?'':z('Abweichung',`<span class="${Math.round(T.abw)>0?'kk-up':''}">${_kkVz(T.abw)} (${esc(_kkPct(T))})</span>`)}</tbody></table>
+      ${fremd?`<div class="kk-hint" style="margin-bottom:12px">Das Budget liegt auf BKP ${esc(n.unit)}. «Fertig vergeben» und Restbedarf bitte dort setzen.</div>`:`<div class="field"><label class="kk-chk"><input type="checkbox" id="kk-fertig"${n.fertig?' checked':''}${n.fertigVon?' disabled':''}> Fertig vergeben: Restbedarf 0${n.kids.length?', wirkt auf alle Unternummern':''}${n.fertigVon?` (gesetzt auf BKP ${esc(n.fertigVon)})`:''}</label></div>
+      ${n.restOk?`<div class="field"><label>Restbedarf von Hand CHF inkl. MwSt (leer = automatisch)</label><input id="kk-rest" class="n" inputmode="text" value="${esc(_kkIn(r.rest))}"></div>`:'<div class="kk-hint" style="margin-bottom:12px">Das Budget liegt auf den Unternummern. Einen Restbedarf von Hand bitte dort eingeben.</div>'}`}
+      <div class="field"><label>Bemerkung (erscheint im PDF als Begründung)</label><textarea id="kk-note">${esc(r.note||'')}</textarea></div>
+      ${docs.length?`<div class="kk-hint">Belege</div><table class="tbl"><tbody>${docs.map(x=>`<tr class="click" data-doc="${esc(x.id)}"><td>${esc(x.title||'')}${x.kind==='nachtrag'?` <span class="pill">${_kkSt(x)}</span>`:''}</td><td class="kk-num">${_kkChf([...N[c].docs,...(function s(k){return N[k].kids.flatMap(q=>[...N[q].docs,...s(q)]);})(c)].filter(d=>d.id===x.id).reduce((a,d)=>a+d.v,0))}</td></tr>`).join('')}</tbody></table>`:''}
+    </div>${_kkFuss(false)}`);
+  const stand=()=>['kk-fertig','kk-rest','kk-note'].map(i=>{const e=document.getElementById(i);return e?(e.type==='checkbox'?e.checked:e.value):'';}).join('|'),vorher=stand();
+  document.querySelectorAll('#modalRoot [data-doc]').forEach(tr=>tr.onclick=()=>{if(stand()!==vorher&&!confirm('Die Eingaben zu diesem BKP sind noch nicht gespeichert. Verwerfen?'))return;const x=docs.find(d=>d.id===tr.dataset.doc);_kkDocDialog(x.kind,x.id);});
+  _kkOnSave(async neuId=>{
+    const f={note:_kkVal('kk-note')},F=document.getElementById('kk-fertig'),R=document.getElementById('kk-rest');
+    if(F&&!F.disabled)f.fertig=F.checked;
+    if(R){const v=_kkNum(R.value);if(v!==''&&!(v>=0))return _kkFehler('Der Restbedarf muss eine Zahl ab 0 sein.');if(v>KK_MAX)return _kkFehler(KK_ZUGROSS);f.rest=v===''?null:v;}
+    await _kkBkpPut(pid,c,f);return true;
+  });
+}
+
+// Budget von Hand (KV aus einer anderen Quelle)
+async function _kkBudgetDialog(id){
+  const pid=_kk.pid,alt=id?await get('costitems',id):null,akt=_kk.C.budget;
+  modal(`<div class="modal-head"><h3>${alt?'Budget bearbeiten':'Budget von Hand erfassen'}</h3><p>Bewilligter Kostenvoranschlag nach BKP, Beträge inkl. MwSt. Reserve auf BKP 583.</p></div><div class="modal-body">
+      <div class="field-row"><div class="field"><label>Bezeichnung</label><input id="kk-name" value="${esc(alt?alt.planName||'':'Kostenvoranschlag')}"></div><div class="field" style="flex:0 1 180px"><label>Bewilligt am</label><input id="kk-bew" type="date" value="${esc(alt?alt.bewilligtAm||(alt.approvedAt||'').slice(0,10):_kkHeute())}"></div></div>
+      <div class="field"><label>BKP und Betrag CHF inkl. MwSt</label><div id="kk-parts"></div></div><div class="kk-num" id="kk-sum" style="font-weight:700"></div>${_kkBkpList()}
+    </div>${_kkFuss(false,alt?'Speichern':'Als Budget bewilligen')}`,{wide:true});
+  const zeig=()=>{document.getElementById('kk-sum').textContent='Total CHF '+_kkFr(parts.list().reduce((s,p)=>s+(+p.v||0),0))+' inkl. MwSt';};
+  const parts=_kkParts(document.getElementById('kk-parts'),alt?alt.rows||[]:[],{immer:true,onChange:()=>zeig()});zeig();
+  _kkOnSave(async neuId=>{
+    const L=parts.list();
+    if(!L.length)return _kkFehler('Bitte mindestens ein BKP mit Betrag eingeben.');
+    if(L.some(p=>p.v===''||!isFinite(p.v)))return _kkFehler('Bitte zu jedem BKP einen gültigen Betrag eingeben.');
+    if(L.some(p=>Math.abs(p.v)>KK_MAX))return _kkFehler(KK_ZUGROSS);
+    if(!_kkVal('kk-bew'))return _kkFehler('Bitte das Datum der Bewilligung eingeben.');
+    const un=L.filter(p=>!p.bkp||!_kkBekannt(p.bkp)).map(p=>p.bkp||'(leer)');
+    if(un.length&&!confirm('BKP nicht im Katalog: '+un.join(', ')+'.\n\nDie Beträge zählen unter «Nicht zugeordnet». So speichern?'))return false;
+    if(!alt&&akt&&!confirm(_kkErsetzen(_kk.items)))return false;
+    const rows=L.map(p=>({bkp:p.bkp,n:_kk.tree.N[p.bkp]?_kk.tree.N[p.bkp].n:'',v:p.v})),planName=_kkVal('kk-name')||'Budget';
+    const f={planName,bewilligtAm:_kkVal('kk-bew'),title:'Budget '+planName,rows,total:rows.reduce((s,x)=>s+x.v,0),reserve:rows.filter(x=>x.bkp==='583').reduce((s,x)=>s+x.v,0)};
+    if(!alt)Object.assign(f,{quelle:'hand',phase:'',costplanId:'',approvedAt:nowISO()});
+    const ok=await _kkSichern(alt,pid,'budget',f,neuId);if(ok===true)_kk.tab='bu';return ok;
+  });
+}
+function _kkErsetzen(items){
+  const b=_kkBudgets(items)[0];if(!b)return '';
+  const n=items.filter(x=>x.kind==='verschiebung'&&x.budgetId===b.id).length;
+  return `Das gültige Budget «${b.planName||'Budget'}» vom ${_kkBewilligt(b)} (CHF ${_kkChf(b.total)}) wird ersetzt und bleibt im Verlauf.${n?`\n${n} ${n===1?'Verschiebung gilt':'Verschiebungen gelten'} nur für das alte Budget und ${n===1?'zählt':'zählen'} danach nicht mehr.`:''}\n\nErsetzen?`;
+}
+// Aus der Kostenplanung: eigene Kopie, nur aus Phasen mit BKP 3-stellig
+async function _kkApprove(p){
+  const ph=_kpPh(p.phase);if(ph.tiefe!==3){_kkFehler('Nur aus einem Kostenvoranschlag (Phase 32 oder 41, BKP 3-stellig) möglich.');return;}
+  const B=_kkFromPlan(p),items=(await all('costitems')).filter(x=>x.projectId===p.projectId);
+  if(!isFinite(B.total)||B.total<=0){_kkFehler('Der Kostenplan hat noch kein Total.');return;}
+  if(Math.abs(B.summe-B.total)>0.01){_kkFehler('Die BKP-Zeilen ergeben nicht das Total des Kostenplans. Budget nicht bewilligt.');return;}
+  const alt=_kkBudgets(items)[0];
+  modal(`<div class="modal-head"><h3>Als Budget bewilligen</h3><p>${esc(p.name||'Kostenplan')} · ${esc(ph.art)}</p></div><div class="modal-body">
+      <div style="font-size:14px;line-height:1.6;margin-bottom:14px">Total CHF ${_kkChf(B.total)} inkl. MwSt, davon Reserve CHF ${_kkChf(B.reserve)}.<br>Spätere Änderungen am Kostenplan ändern das Budget nicht.</div>
+      <div class="field"><label>Bewilligt am</label><input id="kk-bew" type="date" value="${_kkHeute()}"></div>
+    </div>${_kkFuss(false,'Bewilligen')}`);
+  document.getElementById('kkAbbr').onclick=_kkClose;
+  const ok=document.getElementById('kkOk'),neuId=uid();
+  ok.onclick=async()=>{
+    if(guardBusy(ok))return;
+    try{
+      const bew=_kkVal('kk-bew');if(!bew){_kkFehler('Bitte das Datum der Bewilligung eingeben.');return;}
+      if(alt&&!confirm(_kkErsetzen(items)))return;
+      await _kkPut(neuId,p.projectId,'budget',{title:'Budget '+(p.name||'Kostenplan'),planName:p.name||'Kostenplan',phase:`${ph.phase} · ${ph.art}`,quelle:'kostenplan',costplanId:p.id,approvedAt:nowISO(),bewilligtAm:bew,rows:B.rows,reserve:B.reserve,total:B.total});
+      closeModal();await navigate('kostenkontrolle');toast('Budget bewilligt',true);
+    }catch(e){_kkFehler('Speichern fehlgeschlagen: '+e.message);}finally{releaseBusy(ok);}
+  };
+}
+async function _kkMoveDialog(id){
+  const pid=_kk.pid,b=_kk.C.budget;if(!b){_kkFehler('Zuerst ein Budget bewilligen.');return;}
+  const alt=id?await get('costitems',id):null,r=alt||{date:todayISO(),von:'583'};
+  modal(`<div class="modal-head"><h3>${alt?'Verschiebung bearbeiten':'Budget verschieben'}</h3><p>Verschiebt Budget zwischen zwei BKP. Das Total bleibt gleich.</p></div><div class="modal-body">
+      <div class="field-row"><div class="field"><label>von BKP</label><input id="kk-von" list="kkBkpL" autocomplete="off" value="${esc(_kkBkpText(r.von))}"></div><div class="field"><label>nach BKP</label><input id="kk-nach" list="kkBkpL" autocomplete="off" value="${esc(_kkBkpText(r.nach))}"></div></div>
+      <div class="field-row"><div class="field"><label>Betrag CHF inkl. MwSt</label><input id="kk-v" class="n" inputmode="decimal" value="${esc(_kkIn(r.v))}"></div><div class="field"><label>Datum</label><input id="kk-date" type="date" value="${esc(r.date||'')}"></div></div>
+      <div class="field"><label>Grund</label><textarea id="kk-grund">${esc(r.grund||'')}</textarea></div>${_kkBkpList()}</div>${_kkFuss(!!alt)}`);
+  if(alt)document.getElementById('kkDel').onclick=async()=>{if(await confirmDelete('costitems',id,alt.title,null)){closeModal();await renderKostenkontrolle();}};
+  _kkOnSave(async neuId=>{
+    const von=_kkKey(_kkVal('kk-von')),nach=_kkKey(_kkVal('kk-nach')),v=_kkNum(_kkVal('kk-v')),grund=_kkVal('kk-grund'),date=_kkVal('kk-date');
+    if(!_kkBekannt(von)||!_kkBekannt(nach))return _kkFehler('Bitte beide BKP aus dem Katalog wählen.');
+    if(!(v>0))return _kkFehler('Bitte einen Betrag über 0 eingeben.');
+    if(v>KK_MAX)return _kkFehler(KK_ZUGROSS);
+    if(!grund||!date)return _kkFehler('Bitte Grund und Datum eingeben.');
+    // Gilt das Budget noch, zu dem die Verschiebung gehört?
+    const jetzt=(await all('costitems')).filter(x=>x.projectId===pid&&x.id!==neuId),B=_kkBudgets(jetzt),bid=alt&&B.some(x=>x.id===alt.budgetId)?alt.budgetId:(B[0]||{}).id,ziel=B.find(x=>x.id===bid);
+    if(!ziel)return _kkFehler('Das Budget wurde inzwischen gelöscht. Zuerst ein Budget bewilligen.');
+    if(ziel.id!==(alt?alt.budgetId:b.id)&&await _kkFrage('Anderes Budget',[`Inzwischen gilt ein anderes Budget: «${ziel.planName||'Budget'}», bewilligt am ${_kkBewilligt(ziel)}.`],[['zurueck','Zurück'],['ja','Dort verschieben']])!=='ja')return false;
+    for(const c of [von,nach]){const u=_kkBudgetUnter(ziel,_kk.tree,c);if(u.length)return _kkFehler(`Das Budget von BKP ${c} liegt auf den Unternummern. Bitte eine davon wählen: ${u.slice(0,8).join(', ')}${u.length>8?' …':''}.`);}
+    // Probe mit dem Rechenkern: Wirkung und Rest auf dem abgebenden BKP
+    const neu={id:id||'neu',kind:'verschiebung',budgetId:ziel.id,von,nach,v},C=_kkCalc([...jetzt.filter(x=>x.id!==id&&(x.kind!=='budget'||x.id===ziel.id)),neu],_kk.tree),n=C.N[C.N[von].unit];
+    if(von===nach||n.c===C.N[nach].unit)return _kkFehler('Beide BKP liegen auf demselben Budget. Bitte zwei verschiedene wählen.');
+    if(n.b0+n.bv<-0.005&&!confirm(`Das Budget von BKP ${n.c} wird damit negativ (CHF ${_kkChf(n.b0+n.bv)}). Trotzdem speichern?`))return false;
+    return _kkSichern(alt,pid,'verschiebung',{budgetId:ziel.id,von,nach,v,grund,date,title:`Verschiebung ${von} → ${nach}`},neuId);
+  });
+}
+
+/* ---------- Export ---------- */
+// Begründungen: BKP mit Abweichung oder Bemerkung, dazu die Gründe der mitgezählten Nachträge
+function _kkGruende(C,items){
+  const by=new Map(items.map(x=>[x.id,x])),out=[];
+  const nt=n=>n.docs.filter(d=>by.get(d.id).kind==='nachtrag').map(d=>{const x=by.get(d.id);return `Nachtrag ${[x.nr,x.text].filter(Boolean).join(' ')} (${_kkSt(x)}, CHF ${_kkChf(d.v)})${x.grund?': '+x.grund:''}`;});
+  const unter=n=>n.kids.flatMap(k=>C.N[k].unit===n.unit&&!(C.N[k].rec&&C.N[k].rec.note)?[...nt(C.N[k]),...unter(C.N[k])]:[]);
+  // Unternummern mit eigener Bemerkung, deren Budget hier liegt: Sie haben eine eigene Zeile, darum nur der Verweis
+  const mitText=n=>n.kids.flatMap(k=>C.N[k].unit===n.unit?[...(C.N[k].rec&&C.N[k].rec.note?[k]:[]),...mitText(C.N[k])]:[]);
+  const alle=n=>n.kids.flatMap(k=>[...(C.N[k].rec&&C.N[k].rec.note?[`BKP ${k}: ${C.N[k].rec.note}`]:[]),...nt(C.N[k]),...alle(C.N[k])]);
+  _kkRows(C).filter(r=>!r.direkt).forEach(r=>{
+    const n=r.node,note=n.rec&&n.rec.note,eigen=n.direkt&&n.unit===n.c;
+    // Ganze Gruppe «fertig vergeben»: eine gemeinsame Zeile statt Plus und Minus je Unternummer
+    if(n.fertigVon)return;
+    if(n.rec&&n.rec.fertig&&n.kids.length&&n.unit===n.c){
+      const t=[...(note?[note]:[]),...nt(n),...alle(n)];
+      const unten=k=>C.N[k].kids.some(q=>(C.N[q].rec&&C.N[q].rec.note)||unten(q));
+      if(note||unten(r.c)||Math.round(n.T.abw))out.push({code:r.code,n:n.n,abw:n.T.abw,t});
+      return;
+    }
+    // Budget auf der Obergruppe: keine Zahl, nur der Verweis
+    if(n.unit!==n.c){if(note)out.push({code:r.code,n:n.n,abw:null,in:n.unit,t:[note,...nt(n),...unter(n)]});return;}
+    // Abweichung der Rechenstufe: Budget hier, Buchungen hier und auf Unternummern ohne eigenes Budget
+    let a=null;if(eigen){const s=k=>C.N[k].kids.reduce((x,q)=>C.N[q].unit===n.c?x+C.N[q].own.geb+s(q):x,0);a=n.own.prog+s(n.c)-n.own.b;}
+    if(!note&&!(a!=null&&Math.round(a)))return;
+    const t=[];if(note)t.push(note);if(eigen){t.push(...nt(n),...unter(n));const m=mitText(n);if(m.length)t.push('siehe BKP '+m.join(', '));}
+    out.push({code:r.code,n:n.n,abw:a!=null?a:n.T.abw,t});
+  });
+  return out;
+}
+const _kkDatei=(proj,ext)=>`Kostenkontrolle_${(proj&&proj.name||'Projekt').replace(/[^\wäöüÄÖÜ\-]+/g,'_').slice(0,40)}_${_kkHeute()}.${ext}`;
+const _kkStand=C=>C.budget?`Budget: ${C.budget.planName||'Budget'}, bewilligt am ${_kkBewilligt(C.budget)}`:'Noch kein Budget bewilligt';
+async function _kkExportXlsx(){
+  if(typeof XLSX==='undefined'){_kkFehler('Excel-Bibliothek nicht verfügbar');return;}
+  await renderKostenkontrolle(); // neuster Stand, damit Excel und Bildschirm gleich sind
+  const proj=await get('projects',_kk.pid),C=_kk.C,hatB=!!C.budget,r2=v=>Math.round(v*100)/100||0,wb=XLSX.utils.book_new(),mvN=_kkMoves(C.budget).length;
+  const kopf=(t,x='')=>[[`${t}: ${proj?proj.name:''}`],[`Stand ${fmtDate(_kkHeute())} · ${_kkStand(C)}`],['Beträge in CHF inkl. MwSt'+x],[]],exkl=', Spalten «exkl. MwSt» ohne MwSt';
+  // Volle Werte in der Zelle, gerundet nur im Zahlenformat (wie am Bildschirm)
+  const blatt=(name,aoa,cols,fmt={})=>{const ws=XLSX.utils.aoa_to_sheet(aoa);ws['!cols']=cols.map(w=>({wch:w}));
+    Object.keys(ws).forEach(k=>{if(k[0]!=='!'&&ws[k].t==='n')ws[k].z=fmt[k.replace(/\d+/,'')]||'#,##0';});XLSX.utils.book_append_sheet(wb,ws,name);};
+  const abw=r=>r.fremd||!hatB?['','']:[r2(r.abw),r.abwP==null?'':r2(r.abwP)];
+  blatt('Übersicht',[...kopf('Kostenkontrolle'),['BKP','Bezeichnung',mvN?'Budget inkl. Verschiebungen':'Budget','Verträge','Nachträge bewilligt','Nachträge offen','Restbedarf','Prognose','Abweichung CHF','Abweichung %','fertig vergeben','Restbedarf von Hand','Bemerkung'],
+    ..._kkRows(C).map(r=>[r.code,r.n,r.fremd&&!r.zeigB?'in '+r.node.unit:r2(r.b),r2(r.vt),r2(r.nb),r2(r.no),r2(r.rest),r2(r.prog),...abw(r),!r.direkt&&r.node.fertig?'ja':'',_kkHand(r)?'ja':'',!r.direkt&&r.node.rec&&r.node.rec.note||'']),
+    ['','Total inkl. MwSt',...['b','vt','nb','no','rest','prog'].map(k=>r2(C.total[k])),...abw(C.total),'','','']],[8,42,mvN?26:14,14,18,16,14,14,16,14,14,20,50],{J:'0.00'});
+  const V=_kkVertraege(),NT=_kkNachtraege(),fr={F:'#,##0.00',G:'0.0'};
+  blatt('Verträge',[...kopf('Verträge',exkl),['Nr.','BKP','Unternehmer','Art, Bezeichnung','Datum','Summe exkl. MwSt','MwSt %','Summe inkl. MwSt','Aufteilung (exkl. MwSt)'],
+    ...V.map(v=>[v.nr||'',_kkBkps(v),_kkFirma(v),[v.art,v.text].filter(Boolean).join(' · '),v.date?fmtDate(v.date):'',r2(_kkSum(v)),+v.mwst||0,r2(_kkInkl(v)),(v.parts||[]).length>1?v.parts.map(p=>`${p.bkp||'ohne BKP'}: ${_kkFr(p.v)}`).join(' / '):'']),
+    ['','','','Total inkl. MwSt','','','',r2(V.reduce((s,v)=>s+_kkInkl(v),0)),'']],[8,12,32,40,12,16,8,16,40],fr);
+  const su=st=>r2(NT.filter(x=>_kkSt(x)===st).reduce((s,x)=>s+_kkInkl(x),0));
+  blatt('Nachträge',[...kopf('Nachträge',exkl),['Nr.','BKP','Vertrag','Nachtrag','Status','Summe exkl. MwSt','MwSt %','Summe inkl. MwSt','bewilligt am','Grund'],
+    ...NT.map(x=>[x.nr||'',_kkBkps(x),_kkLabel(_kkVon(x.vertragId)),x.text||'',_kkSt(x),r2(_kkSum(x)),+x.mwst||0,r2(_kkInkl(x)),x.bewilligtAm?fmtDate(x.bewilligtAm):'',x.grund||'']),
+    ...['bewilligt','offen','abgelehnt'].map(s=>['','','','Total '+s+' inkl. MwSt','','','',su(s),'',''])],[8,12,32,36,12,16,8,16,14,50],fr);
+  const R=hatB?_kkBuRows(C):[],mv=_kkMoves(C.budget),sum=k=>r2(R.reduce((s,r)=>s+r[k],0));
+  blatt('Budget',[...kopf('Budget'),['BKP','Bezeichnung','bewilligt','Verschiebungen','Budget'],...R.map(r=>[r.c,r.n,r2(r.b0),r2(r.bv),r2(r.b0+r.bv)]),['','Total inkl. MwSt',sum('b0'),sum('bv'),r2(sum('b0')+sum('bv'))],
+    [],['Verschiebungen zwischen BKP'],['Datum','von','nach','Grund','Betrag inkl. MwSt'],...mv.map(x=>[fmtDate(x.date),_kkBez(x.von),_kkBez(x.nach),x.grund||'',r2(x.v)])],[12,42,42,42,18]);
+  if(C.warn.length)blatt('Hinweise',[...kopf('Hinweise'),...C.warn.map(w=>[w])],[120]);
+  XLSX.writeFile(wb,_kkDatei(proj,'xlsx'));toast('Excel-Datei erstellt',true);
+}
+let _kkPdfLaeuft=false; // Doppelklick auf «PDF»
+async function _kkExportPDF(){
+  if(_kkPdfLaeuft)return;_kkPdfLaeuft=true;
+  const mr=PDF.MR,fl=PDF.FOOT_LIMIT;
+  try{
+    await renderKostenkontrolle();
+    const C=_kk.C,items=_kk.items,G=_kkGruende(C,items),ohne=G.filter(g=>!g.t.length);
+    // Offene Punkte gehören nicht ins PDF für die Bauherrschaft, darum vorher zeigen
+    if((C.warn.length||ohne.length)&&await _kkFrage('Vor dem PDF prüfen',[...C.warn.map(w=>'⚠ '+w),...(ohne.length?[`⚠ Abweichung ohne Begründung: ${ohne.map(g=>g.code?'BKP '+g.code:g.n).join(', ')}. Bemerkung am BKP oder Grund am Nachtrag erfassen.`]:[]),'Diese Hinweise stehen nicht im PDF.'],[['zurueck','Zurück'],['ja','PDF trotzdem erstellen']])!=='ja')return;
+    const proj=await get('projects',_kk.pid),T=C.total,hatB=!!C.budget;
+    const {jsPDF}=window.jspdf,doc=new jsPDF({orientation:'landscape'});registerEmbeddedFonts(doc,'kostenkontrolle');
+    PDF.MR+=87;PDF.FOOT_LIMIT=181; // A4 quer, wie Unternehmerliste
+    const s=t=>String(t==null?'':t).replace(/−/g,'-').replace(/→/g,'>').replace(/[\u202f\u2009]/g,' '); // fehlen in der PDF-Schrift
+    const mv=C.budget?items.filter(x=>x.kind==='verschiebung'&&x.budgetId===C.budget.id).sort((a,b)=>(a.date||'').localeCompare(b.date||'')):[],nm=mv.length;
+    let y=pdfDocHead(doc,'Kostenkontrolle',[{l:s(proj?proj.name:''),proj:true},{l:s(_kkStand(C))+(nm?`, ${nm} ${nm===1?'Verschiebung':'Verschiebungen'} zwischen BKP`:'')},{l:`Stand ${fmtDate(_kkHeute())} · Beträge in CHF inkl. MwSt`}],'kostenkontrolle');
+    const K=[[nm?'Budget inkl.|Verschiebungen':'Budget',157],['Verträge',136],['Nachträge|bewilligt',116],['Nachträge|offen',96],['Restbedarf',75],['Prognose',53],['Abweichung',32],['%',17],['fertig|vergeben',0]].map(([l,d])=>({l,x:PDF.MR-d})),nx=PDF.ML+16;
+    const kopf=yy=>{doc.setFontSize(7);doc.setTextColor(120);doc.setFont(undefined,'bold');doc.text('BKP',PDF.ML,yy);doc.text('Bezeichnung',nx,yy);
+      K.forEach(k=>{const w=k.l.split('|');if(w.length>1)doc.text(w[0],k.x,yy-3,{align:'right'});doc.text(w[w.length-1],k.x,yy,{align:'right'});});
+      doc.setFont(undefined,'normal');doc.setDrawColor(180);doc.setLineWidth(.3);doc.line(PDF.ML,yy+1.5,PDF.MR,yy+1.5);return yy+6;};
+    let hand=false;
+    const zeile=(r,fett)=>{
+      const h=r.lvl===1?6:4.8;if(y+h>PDF.FOOT_LIMIT){doc.addPage();y=kopf(22);}
+      if(r.lvl===1&&!fett){doc.setFillColor(243,244,246);doc.rect(PDF.ML,y-4,PDF.MR-PDF.ML,h,'F');}
+      doc.setFontSize(r.lvl===1?9:r.lvl===2?8.5:8);doc.setTextColor(r.lvl===3?90:26);doc.setFont(undefined,r.lvl===1?'bold':'normal');
+      const ind=r.lvl===2?2:r.lvl===3?5:0,rot=!r.fremd&&hatB&&Math.round(r.abw)>0,f=v=>Math.round(v)?_kkChf(v):'–';
+      doc.text(s(r.code),PDF.ML+(fett?0:ind),y);doc.text(doc.splitTextToSize(s(r.n),K[0].x-nx-24)[0]||'',nx+ind,y);
+      const w=[r.fremd&&!r.zeigB?'in '+r.node.unit:f(r.b),f(r.vt),f(r.nb),f(r.no),f(r.rest),f(r.prog),r.fremd||!hatB?'–':_kkVz(r.abw),r.fremd||!hatB?'–':_kkPct(r).replace(' %',''),!r.direkt&&r.node&&r.node.fertig?'ja':''];
+      const hd=_kkHand(r);hand=hand||hd;
+      w.forEach((t,i)=>{if(i===6&&rot)doc.setTextColor(179,38,30);doc.text(s(t),K[i].x,y,{align:'right'});if(i===4&&hd)doc.text('*',K[i].x+.4,y);if(i===7)doc.setTextColor(r.lvl===3?90:26);});
+      doc.setFont(undefined,'normal');y+=h;
+    };
+    y=kopf(y+4);_kkRows(C).forEach(r=>zeile(r));
+    if(y+8>PDF.FOOT_LIMIT){doc.addPage();y=kopf(22);}
+    doc.setDrawColor(26);doc.setLineWidth(.5);doc.line(PDF.ML,y-3,PDF.MR,y-3);y+=1.5;
+    zeile(Object.assign({code:'',n:'Total inkl. MwSt',lvl:1},T),true);
+    if(hand){doc.setFontSize(8);doc.setTextColor(90);doc.text('* Restbedarf von Hand gesetzt',PDF.ML,y);y+=4.8;}
+    const bw=PDF.MR-PDF.ML-128,titel=l=>{if(y+28>PDF.FOOT_LIMIT){doc.addPage();y=20;}else y+=7;doc.setFontSize(11);doc.setTextColor(26);doc.setFont(undefined,'bold');doc.text(l,PDF.ML,y);doc.setFont(undefined,'normal');y+=7;};
+    // Verschiebungen
+    if(nm){
+      titel('Verschiebungen zwischen BKP');const gx=PDF.ML+180,X=[PDF.ML,PDF.ML+22,PDF.ML+88,PDF.ML+174,gx];
+      const mk=()=>{doc.setFontSize(7);doc.setTextColor(120);doc.setFont(undefined,'bold');['Datum','von','nach','Betrag','Grund'].forEach((l,i)=>doc.text(l,X[i],y,i===3?{align:'right'}:{}));doc.setFont(undefined,'normal');doc.setDrawColor(180);doc.setLineWidth(.3);doc.line(PDF.ML,y+1.5,PDF.MR,y+1.5);y+=6;};mk();
+      mv.forEach(x=>{doc.setFontSize(8.5);const S=[[fmtDate(x.date)],doc.splitTextToSize(s(_kkBez(x.von)),62),doc.splitTextToSize(s(_kkBez(x.nach)),62),[_kkChf(x.v)],doc.splitTextToSize(s(x.grund),PDF.MR-gx-2)],n=Math.max(...S.map(a=>a.length));
+        for(let i=0;i<n;i++){if(y+4.4>PDF.FOOT_LIMIT){doc.addPage();y=20;mk();}doc.setFontSize(8.5);doc.setTextColor(40);S.forEach((a,k)=>{if(a[i])doc.text(a[i],X[k],y,k===3?{align:'right'}:{});});y+=4.4;}
+        doc.setDrawColor(225);doc.setLineWidth(.2);doc.line(PDF.ML,y-2.6,PDF.MR,y-2.6);y+=2;});
+    }
+    // Begründungen
+    if(G.length){
+      titel('Begründung der Abweichungen');
+      G.forEach(g=>{
+        doc.setFontSize(8.5);const L=g.t.flatMap(t=>doc.splitTextToSize(s(t),bw)),nL=doc.splitTextToSize(s(g.n),66);
+        for(let i=0;i<Math.max(L.length,nL.length);i++){
+          if(y+4.4>PDF.FOOT_LIMIT){doc.addPage();y=20;}
+          doc.setFontSize(8.5);doc.setTextColor(26);
+          if(i===0){doc.setFont(undefined,'bold');doc.text(s(g.code),PDF.ML,y);if(hatB){if(g.abw!=null&&Math.round(g.abw)>0)doc.setTextColor(179,38,30);doc.text(s(g.abw==null?'in '+g.in:_kkVz(g.abw)),PDF.ML+115,y,{align:'right'});}doc.setFont(undefined,'normal');}
+          doc.setTextColor(26);if(nL[i])doc.text(nL[i],nx,y);if(L[i]){doc.setTextColor(60);doc.text(L[i],PDF.ML+125,y);}
+          y+=4.4;
+        }
+        doc.setDrawColor(225);doc.setLineWidth(.2);doc.line(PDF.ML,y-2.6,PDF.MR,y-2.6);y+=2;
+      });
+    }
+    doc.setFontSize(7);const H=doc.splitTextToSize(KK_HINT,PDF.MR-PDF.ML);if(y+H.length*3.2>PDF.FOOT_LIMIT){doc.addPage();y=20;}
+    doc.setTextColor(130);doc.text(H,PDF.ML,y+1);
+    pdfFooterAllPages(doc,210,PDF.MR);
+    _showPdfPreview(doc,_kkDatei(proj,'pdf'),'kostenkontrolle');
+  }catch(e){console.error(e);toast('PDF-Fehler: '+e.message,false,true);}
+  finally{PDF.MR=mr;PDF.FOOT_LIMIT=fl;_kkPdfLaeuft=false;}
+}
+
 /* ---------- Modules registry ---------- */
 const MODULES=[
   {id:'dashboard', label:'Übersicht', ic:'▦', tic:'ti-layout-dashboard', render:renderDashboard},
@@ -12000,6 +12781,7 @@ const MODULES=[
   {id:'bkpkatalog',label:'BKP-Übersicht', ic:'📚', tic:'ti-books', render:renderBkpKatalog},
   {id:'honorar',   label:'Honorarofferte SIA 102', ic:'🧮', tic:'ti-calculator', render:renderHonorar},
   {id:'kosten',    label:'Kostenplanung', ic:'💰', tic:'ti-coin', render:renderKostenplanung}, // seit 1.8.0
+  {id:'kostenkontrolle', label:'Kostenkontrolle', ic:'📊', tic:'ti-report-money', render:renderKostenkontrolle},
   {id:'baubeschrieb', label:'Baubeschrieb', ic:'📖', tic:'ti-book-2', render:renderBaubeschrieb},
   {id:'takeoff',   label:'Ausmass', ic:'📐', tic:'ti-ruler', render:renderTakeoff},
   {id:'gallery',   label:'Bildergalerie', ic:'🖼', tic:'ti-photo', render:renderGallery},
@@ -12011,7 +12793,7 @@ const MODULES=[
 ];
 
 const RAIL_GROUPS=[
-  {title:'', ids:['dashboard','plans','defects','journal','protocols','terminplan','acceptance','honorar','kosten','baubeschrieb','takeoff','contacts','bkpkatalog','stats']},
+  {title:'', ids:['dashboard','plans','defects','journal','protocols','terminplan','acceptance','honorar','kosten','kostenkontrolle','baubeschrieb','takeoff','contacts','bkpkatalog','stats']},
   {title:'', ids:['trash','settings']}
 ];
 // Linien-Symbole für die Navigation (eigene SVG-Pfade, damit sie auch offline ohne Icon-Font gehen)
@@ -12029,6 +12811,7 @@ const UI_ICONS={
   bkpkatalog:'M4 5h16M4 10h16M4 15h10M4 20h7',
   honorar:'M6 3h12v18H6zM9 7h6M9 11h1M12 11h1M15 11h0M9 14h1M12 14h1M9 17h1M12 17h1M15 14v3',
   kosten:'M12 3v18M16.5 7H10a2.5 2.5 0 000 5h4a2.5 2.5 0 010 5H7',
+  kostenkontrolle:'M4 4v16h16M8 16v-4M12 16V8M16 16v-6M7 5.5h13',
   baubeschrieb:'M5 4h14v16H5zM9 8h6M9 12h6M9 16h3',
   takeoff:'M3 17L17 3l4 4L7 21zM7 13l2 2M10 10l2 2M13 7l2 2',
   gallery:'M4 5h16v14H4zM4 16l5-5 4 4 3-3 4 4M15.5 9.5v.1',
@@ -12116,8 +12899,8 @@ async function renderRail(){
   await renderMobileNav();
 }
 // Untere Tableiste fürs Handy – kurze Labels, wichtigste Module zuerst
-const MOBILE_ORDER=['dashboard','plans','defects','journal','protocols','terminplan','acceptance','contacts','bkpkatalog','honorar','kosten','baubeschrieb','takeoff','trash','settings'];
-const MOBILE_SHORT={kosten:'Kosten',terminplan:'Termine',dashboard:'Start',plans:'Pläne',defects:'Mängel',pendenzen:'Pendenz',notes:'Notiz',journal:'Journal',protocols:'Protok.',acceptance:'Abnahme',checklists:'Prüfen',workorders:'Regie',contacts:'Unternehmer',contactsdb:'Firmen-DB',bkpkatalog:'BKP',honorar:'Honorar',baubeschrieb:'Baubeschrieb',takeoff:'Ausmass',gallery:'Bilder',stats:'Statistik',trash:'Papierkorb',settings:'Einstellungen'};
+const MOBILE_ORDER=['dashboard','plans','defects','journal','protocols','terminplan','acceptance','contacts','bkpkatalog','honorar','kosten','kostenkontrolle','baubeschrieb','takeoff','trash','settings'];
+const MOBILE_SHORT={kosten:'Kosten',kostenkontrolle:'Kontrolle',terminplan:'Termine',dashboard:'Start',plans:'Pläne',defects:'Mängel',pendenzen:'Pendenz',notes:'Notiz',journal:'Journal',protocols:'Protok.',acceptance:'Abnahme',checklists:'Prüfen',workorders:'Regie',contacts:'Unternehmer',contactsdb:'Firmen-DB',bkpkatalog:'BKP',honorar:'Honorar',baubeschrieb:'Baubeschrieb',takeoff:'Ausmass',gallery:'Bilder',stats:'Statistik',trash:'Papierkorb',settings:'Einstellungen'};
 async function renderMobileNav(){
   const wrap=document.getElementById('mnavScroll');
   if(!wrap)return;
@@ -12155,7 +12938,8 @@ async function navigate(id){
   { const st=document.getElementById('stage'); st.innerHTML=''; st.classList.remove('ui-enter'); void st.offsetWidth; st.classList.add('ui-enter'); clearTimeout(window._uiEnterT); window._uiEnterT=setTimeout(()=>st.classList.remove('ui-enter'),450); }
   await m.render(); try{ _renderVerLabel(); }catch(e){}
   // Datei-Ablage-Leiste für dieses Modul einblenden (nicht im Dashboard)
-  if(state.projectId && !['dashboard','trash'].includes(id)) await renderModuleFiles(id, m.label.replace(/\n/g,' '));
+  // Kostenkontrolle ohne Datei-Ablage, solange der Datei-Speicher öffentlich ist
+  if(state.projectId && !['dashboard','trash','kostenkontrolle'].includes(id)) await renderModuleFiles(id, m.label.replace(/\n/g,' '));
   if(typeof _updateOfflineToggleState==='function') _updateOfflineToggleState();
 }
 
@@ -12325,7 +13109,7 @@ async function openProjectEditor(existing,vorlage){
       ${(typeof cloudEnabled==='function'&&cloudEnabled())?`
       <div class="field" style="border-top:1px solid var(--line);padding-top:14px;margin-top:6px">
         <label>👥 Projekt-Mitglieder (Zugriff)</label>
-        <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Nur diese Personen (und der Admin) sehen dieses Projekt. Wähle aus den registrierten Benutzern.</div>
+        <div style="font-size:12px;color:var(--muted);margin-bottom:8px">Nur diese Personen (und der Admin) sehen dieses Projekt. Wähle aus den registrierten Benutzern. Mitglieder können in der Kostenkontrolle auch Budget, Verträge und Nachträge sehen und ändern.</div>
         <div id="memberList" style="display:flex;flex-direction:column;gap:6px;margin-bottom:8px"></div>
         <div style="display:flex;gap:8px"><select id="memberPick" style="flex:1"></select><button class="btn btn-steel btn-sm" id="addMemberBtn" type="button">Hinzufügen</button></div>
       </div>`:''}
@@ -12418,7 +13202,7 @@ async function openProjectEditor(existing,vorlage){
   };
   if(!isNew)document.getElementById('prDel').onclick=async()=>{
     if(!confirm('Projekt „'+p.name+'" und ALLE zugehörigen Daten (Pläne, Mängel, Protokolle, Kontakte …) unwiderruflich löschen?'))return;
-    for(const store of ['plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','schedules','costplans']){
+    for(const store of ['plans','defects','contacts','protocols','acceptances','checklists','workorders','journal','notes','schedules','costplans','costitems']){
       const items=(await all(store)).filter(x=>x.projectId===p.id);
       for(const it of items)await del(store,it.id);
     }
@@ -23493,13 +24277,14 @@ async function _loadRoleRights(){
         ${roles.map((r,i)=>`<th style="text-align:center;min-width:70px"><input data-rolename="${i}" value="${esc(r.name)}" style="width:74px;font-size:11px;padding:3px 4px;border:1px solid var(--line);border-radius:5px;text-align:center"><br><button class="row-del" data-delrole="${i}" title="Rolle löschen" style="margin-top:3px">×</button></th>`).join('')}
         <th style="min-width:40px"></th></tr></thead>
         <tbody>${mods.map(m=>`<tr><td style="position:sticky;left:0;background:var(--paper-2);font-weight:600">${esc(m.label)}</td>
-          ${roles.map((r,i)=>`<td style="text-align:center"><input type="checkbox" data-perm="${i}|${m.id}" ${r.perms&&r.perms[m.id]!==false?'checked':''}></td>`).join('')}
+          ${roles.map((r,i)=>`<td style="text-align:center"><input type="checkbox" data-perm="${i}|${m.id}" ${r.perms&&_rolePerm(r.perms,m.id)?'checked':''}></td>`).join('')}
           <td></td></tr>`).join('')}</tbody></table></div>
       <div style="display:flex;gap:8px;margin-top:12px"><input id="newRoleName" placeholder="Neue Rolle (z.B. Subunternehmer)" style="flex:1"><button class="btn btn-steel btn-sm" id="addRoleBtn" type="button">＋ Rolle</button></div>
       <div style="margin-top:14px;display:flex;justify-content:flex-end"><button class="btn btn-primary" id="saveRolesBtn">Rollen & Rechte speichern</button></div>`;
     // Events
     body.querySelectorAll('[data-rolename]').forEach(inp=>inp.onchange=()=>{roles[+inp.dataset.rolename].name=inp.value.trim();});
-    body.querySelectorAll('[data-perm]').forEach(cb=>cb.onchange=()=>{const [i,mid]=cb.dataset.perm.split('|');if(!roles[+i].perms)roles[+i].perms={};roles[+i].perms[mid]=cb.checked;});
+    body.querySelectorAll('[data-perm]').forEach(cb=>cb.onchange=()=>{const [i,mid]=cb.dataset.perm.split('|');if(!roles[+i].perms)roles[+i].perms={};roles[+i].perms[mid]=cb.checked;
+      Object.keys(ROLE_ERBT).filter(k=>ROLE_ERBT[k]===mid).forEach(k=>{const e=body.querySelector(`[data-perm="${i}|${k}"]`);if(e)e.checked=_rolePerm(roles[+i].perms,k);});});
     body.querySelectorAll('[data-delrole]').forEach(b=>b.onclick=()=>{if(confirm('Rolle entfernen?')){roles.splice(+b.dataset.delrole,1);render();}});
     document.getElementById('addRoleBtn').onclick=()=>{const n=document.getElementById('newRoleName').value.trim();if(!n)return;if(roles.some(r=>r.name===n)){toast('Rolle existiert');return;}roles.push({name:n,perms:{}});render();};
     document.getElementById('saveRolesBtn').onclick=async()=>{
@@ -23512,6 +24297,12 @@ async function _loadRoleRights(){
   };
   render();
 }
+// Neuere Module, die in einer Rolle noch nicht gesetzt sind, erben den Wert eines älteren Moduls
+const ROLE_ERBT={kostenkontrolle:'kosten'};
+function _rolePerm(perms,moduleId){
+  const v=perms?perms[moduleId]:undefined;
+  return (v===undefined&&perms&&ROLE_ERBT[moduleId]?perms[ROLE_ERBT[moduleId]]:v)!==false;
+}
 // Prüft, ob die aktuelle Benutzerrolle ein Modul sehen darf (app-seitig)
 function roleCanSee(moduleId){
   if(moduleId==='dashboard')return true;
@@ -23521,7 +24312,7 @@ function roleCanSee(moduleId){
   if(!CUSTOM_ROLES||!CUSTOM_ROLES.length)return true;
   const rc=CUSTOM_ROLES.find(r=>r.name===role);
   if(!rc||!rc.perms)return true;
-  return rc.perms[moduleId]!==false;
+  return _rolePerm(rc.perms,moduleId);
 }
 
 /* ---------- Einstellungen (eigenes Konto) ---------- */
@@ -23902,6 +24693,7 @@ function _onRemoteChange(table){
       // Terminplan: nicht mitten in einer Eingabe/Verschiebung neu aufbauen (siehe _tpOnRemote)
       if(state.module==='terminplan'){ if(typeof _tpOnRemote==='function') await _tpOnRemote(table); }
       else if(state.module==='kosten'){ if(typeof _kpOnRemote==='function') await _kpOnRemote(table); }
+      else if(state.module==='kostenkontrolle'){ if(typeof _kkOnRemote==='function') await _kkOnRemote(table); }
       else if(m && state.module!=='plans'){ await navigate(state.module); }
       // Neue/geänderte Planversion von einem anderen Gerät synchronisiert -> aktives Projekt
       // automatisch nachladen, damit sie beim Öffnen sofort lokal bereitliegt.
